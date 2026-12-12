@@ -2,25 +2,94 @@
 <html>
 
 <head>
-    <title>testbed</title>
+    <title>binding sandbox</title>
     <script src="./app.js" type="module"></script>
     <link rel="icon" type="image/x-icon" href="data:,">
 </head>
 
 <body>
-    <div visible="dataField1">
-        <span bind="dataField1"></span>
-        <input type="text" bind="inputText" />
-        <button click="addItem">add</button>
-        <span bind="inputText"></span>
-        <div component="testcomponent" bind:testInput1="componentDataTest1"></div>
-        <div component="testcomponent" bind:testInput1="componentDataTest2"></div>
+    <div>
+        <pre>
+
+ideas / docs / goals
+- vue like template and functionality separation by component (definition of template and bindings of actions and data to said template)
+- for simplicity bindings are all variable names with no js in html fields, only references
+- a user defines these properties for binding models:
+  + inputs - the name and default values that are given to the model from its parent bindings
+  + data - a constructor/method that can be executed to deliver an object that is data bound to the template
+  + methods - an object that contains only methods, when a method is executed, the 'this' context will be the object itself re-presented through proxies to maintain bindings
+- bindings:
+  + :text="{variablename}" binds text content to variable
+  + :input="{variablename}" for input tags, binds the value to the variable
+  + :visible="{variablename}" display=none added for a tag with this binding
+  + @{action}="{methodname}" adds an eventlistner of type 'action' to this tag to call methodname when it's executed
+  + :component="componentname" :{inputname}="{inputvariablename}" OR :inputs="{inputobject}" ... adds a component that binds its inputs to either a list of primitives in the format of :{inputname}="{varname}" or all the fields of a given object if the object syntax is used. components currently must have a componentname.js and componentname.html with the appropriate format of each for a component
+  + :list="{name} in {array}" :component="componentname" - for each item in an array, drops a bound component into this section bound to each item, for primitive items it is assigned to the inputs.item property, for complex objects all fields are bound to the inputs object
+  + :ref="{refname}" - places a reference to the htmlelement into the model under the model.refs.{refname} property, collisions as always are overwritten
+- goals or things to figure out
+  + class binding method - maybe :class="{object}" like vue where each property is toggled by its value's truthiness
+    - tracking what was and what should be may be annoying to manage
+  + style binding method - needs ideas
+    - tracking what was and what should be may be annoying to manage
+  + inline list template bindings so a component doesn't have to be defined in a separate file
+  + notification/eventing from component to parent, maybe @{eventname}="{methodname}" where eventname links to a component's events field and parent's methodname is executed via that input.
+
+        </pre>
+    </div>
+
+
+
+    <div>
+        <hr />
+
+        <h2>this is basic binding</h2>
+        live bound <input type="text" :value="exampleBindingText" /> <br />
+        action bound <input type="text" :value="exampleActionBoundText" /> <button type="button"
+            @click="exampleActionBoundButton">Update</button> <br />
         <div>
-            a parent getting updated by children: <span bind="componentDataTest1"></span>
+            value: <span :text="exampleBindingText"></span>
         </div>
-        <!-- <div list="listofthings" component="testsubcomponent"></div> -->
+
+        <br />
+        <hr />
+        <br />
+
+        <h2>this is a basic component binding with a primitive list of inputs and their targeted fields:</h2>
+        <div :component="examplecomponent" :examplePrimitiveInput="exampleBindingText"></div>
+
+        <br />
+        <hr />
+        <br />
+
+        <h2>this is a component binding with an object of primitives that will be set as the input object:</h2>
+        <div :component="examplecomponent" :inputs="exampleComponentBindingObject"></div>
+
+        <br />
+        <hr />
+        <br />
+
+        <h2>this is a primitive list binding</h2>
+        <input type="text" :value="exampleListPrimitiveInputText" /> <button type="button"
+            @click="exampleListPrimitiveAddButton">Add</button>
+        <div :list="exampleListPrimitiveArray" :component="primitiveListComponent"></div>
+
+        <br />
+        <hr />
+        <br />
+
+        <h2>this is a model based list binding</h2>
+        <input type="text" :value="exampleListModelInputText1" /> <br />
+        <input type="text" :value="exampleListModelInputText2" /> <br />
+        <button type="button" @click="exampleListModelAddButton">Add</button>
+        <div :list="exampleListModelArray" :component="objectListComponent"></div>
+
+        <br />
+        <hr />
+        <br />
+
     </div>
 </body>
+
 <style>
     body {
         background-color: #222020;

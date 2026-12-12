@@ -3,11 +3,13 @@ export default {
         testInput1: 'default / missed binding',
     },
     data: () => ({
-        boundText: 'test'
+        boundText: 'test',
+        counter: 1,
     }),
     methods: {
         clickTest() {
-            this.inputs.testInput1 = this.data.boundText;
+            // this.inputs.testInput1 = this.data.boundText;
+            this.data.counter += 1;
         }
     }
 }
