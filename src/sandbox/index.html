@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>testbed</title>
+    <script src="./app.js" type="module"></script>
+    <link rel="icon" type="image/x-icon" href="data:,">
+</head>
+
+<body>
+    <div visible="dataField1">
+        <span bind="dataField1"></span>
+        <input type="text" bind="inputText" />
+        <button click="addItem">add</button>
+        <span bind="inputText"></span>
+        <div component="testcomponent" bind:testInput1="componentDataTest1"></div>
+        <div component="testcomponent" bind:testInput1="componentDataTest2"></div>
+        <div>
+            a parent getting updated by children: <span bind="componentDataTest1"></span>
+        </div>
+        <!-- <div list="listofthings" component="testsubcomponent"></div> -->
+    </div>
+</body>
+<style>
+    body {
+        background-color: #222020;
+        color: rgb(230, 220, 220);
+        font-family: monospace;
+        font-weight: bold;
+        font-size: 16px;
+    }
+</style>
+
+</html>
