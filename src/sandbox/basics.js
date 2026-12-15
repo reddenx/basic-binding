@@ -38,7 +38,7 @@ export default async function mount(model, element) {
     //:list= :component=
     bindLists(viewmodel, element);
 
-    if(typeof(viewmodel._model.mounted) == 'function') {
+    if (typeof (viewmodel._model.mounted) == 'function') {
         viewmodel._model.mounted.apply(viewmodel._methodContext);
     }
 
@@ -49,10 +49,13 @@ async function bindLists(viewmodel, element) {
         let componentAttribute = el.attributes.getNamedItem(':component');
         let template = allComponents[componentAttribute.value];
         let inputKey = el.attributes.getNamedItem(':list').value;
-        let bindList = viewmodel._data._data[inputKey] ?? viewmodel._inputs._data[inputkey];
-
-        bindList.subscribe(l => handleListChanged(el, l, template));
-        handleListChanged(el, bindList, template)
+        let bindList = viewmodel._data._data[inputKey] ?? viewmodel._inputs._data[inputKey];
+        if (bindList) {
+            bindList.subscribe(l => handleListChanged(el, l, template));
+            handleListChanged(el, bindList, template)
+        } else {
+            console.error(`could not find property to bind list to: ${inputKey}`)
+        }
     })
 }
 async function handleListChanged(el, bindList, template) {
@@ -62,26 +65,31 @@ async function handleListChanged(el, bindList, template) {
         if (!inputObject._viewmodel) {
             let clonedTemplate = document.importNode(template.templateElement.content, true);
             el.appendChild(clonedTemplate);
+            let appendedChild = el.lastChild;
             if (inputObject._proxy) {
                 //object binding
                 let inputs = {};
                 for (const componentDefinedInput in template.module.default.inputs) {
                     inputs[componentDefinedInput] = inputObject._data[componentDefinedInput] ?? template.module.default.inputs[componentDefinedInput];
                 }
+                inputObject._viewmodel = { _element: appendedChild }; //recurse can create more need this here
                 inputObject._viewmodel = await mount({
                     inputs: ensureObservable(inputs),
                     data: template.module.default.data,
                     methods: template.module.default.methods,
-                }, el.lastChild);
+                    mounted: template.module.default.mounted,
+                }, appendedChild);
             } else {
                 //item binding, probably should do something with these viewmodels
+                inputObject._viewmodel = { _element: appendedChild }; //recurse can create more need this here
                 inputObject._viewmodel = await mount({
                     inputs: ensureObservable({
                         item: inputObject
                     }),
                     data: template.module.default.data,
                     methods: template.module.default.methods,
-                }, el.lastChild);
+                    mounted: template.module.default.mounted,
+                }, appendedChild);
             }
         } else {
             el.appendChild(inputObject._viewmodel._element)
@@ -116,7 +124,8 @@ function bindComponents(viewmodel, element) {
                 mount({
                     inputs: ensureObservable(inputs),
                     data: template.module.default.data,
-                    methods: template.module.default.methods
+                    methods: template.module.default.methods,
+                    mounted: template.module.default.mounted,
                 }, entryElement);
             } else {
                 //do field binding
@@ -136,7 +145,8 @@ function bindComponents(viewmodel, element) {
                 mount({
                     inputs: ensureObservable(inputs),
                     data: template.module.default.data,
-                    methods: template.module.default.methods
+                    methods: template.module.default.methods,
+                    mounted: template.module.default.mounted,
                 }, entryElement);
             }
         }
@@ -227,7 +237,11 @@ async function loadComponentRecurse(name) {
 
     //get the js and template, record as loaded
     let module = await import(`./${name}.js`);
-    let template = await (await fetch(`./${name}`)).text();
+    let template = await (await fetch(`./${name}.html`)).text();
+    if (template == '') {
+        console.error('failed to load template', name)
+        return false;
+    }
     component.loaded = true;
     component.module = module;
     component.template = template;
@@ -323,16 +337,25 @@ class ObservableProxy {
                         return undefined;
                 },
                 set(target, prop, newVal) {
+                    console.debug('set', prop, self._data[prop], newVal)
                     if (self._data[prop]) {
                         if (self._data[prop]._proxy) {
                             if (typeof (newVal) == 'object') {
                                 //self._data[prop] we could send a replaced() to this
                                 let observedNewval = ensureObservable(newVal);
+                                if(Array.isArray(self._data[prop]._data) && Array.isArray(newVal)) {
+                                    //a little shim here to maintain full replace list subscriptions for list changes
+                                    observedNewval._subscribers = self._data[prop]._subscribers;
+                                }
                                 self._data[prop] = observedNewval;
                                 self.updated();
+                                if(Array.isArray(self._data[prop]._data) && Array.isArray(newVal)) {
+                                    //a little shim is for executing the updates passed from the previous list
+                                    self._data[prop].updated();
+                                }
                                 return true;
                             } else {
-                                console.log('converted observed to primitive');
+                                // console.log('converted observed to primitive');
                                 delete self._data[prop]._proxy;
                                 self._data[prop].value = newVal;
                                 self.updated();
@@ -340,7 +363,7 @@ class ObservableProxy {
                             }
                         } else {
                             if (typeof (newVal) == 'object') {
-                                console.log('converted primitive to observable object');
+                                // console.log('converted primitive to observable object');
                                 self._data[prop] = ensureObservable(newVal);
                                 self.updated();
                                 return true;
@@ -413,4 +436,3 @@ class ObservableProxy {
         }
     }
 }
-
