@@ -1,4 +1,460 @@
-export default function mount() {
-    console.error('todo, reference utils.js');
+const allComponents = {};
+const supportedEvents = ['click', 'dblclick', 'mousedown', 'mouseup', 'mouseover', 'mousemove', 'mouseout', 'dragstart', 'drag', 'dragenter', 'dragleave', 'dragover', 'drop', 'dragend', 'keydown', 'keypress', 'keyup', 'load', 'unload', 'abort', 'error', 'resize', 'scroll', 'select', 'change', 'submit', 'reset', 'focus', 'blur', 'focusin', 'focusout', 'DOMActivate', 'DOMSubtreeModified', 'DOMNodeInserted', 'DOMNodeRemoved', 'DOMNodeRemovedFromDocument', 'DOMNodeInsertedIntoDocument', 'DOMAttrModified', 'DOMCharacterDataModified', 'loadstart', 'progress', 'loadend']
+var incrementableId = 0;
+
+
+export default async function mount(model, element) {
     //for selectors, this is an example of what you're looking for [\\:text] (you've forgotten the escape string like 5 times)
+    if (!element) {
+        element = document.body;
+    }
+
+    //first let's load all the components
+    element.querySelectorAll('[\\:component]').forEach(c => {
+        allComponents[c.attributes.getNamedItem(':component').value] = { loaded: false };
+    })
+    for (const componentName in allComponents) {
+        if (!allComponents[componentName].loaded) {
+            await loadComponentRecurse(componentName);
+        }
+    }
+
+    //now let's turn the model into a viewmodel
+    let viewmodel = new Viewmodel(model, element);
+
+    //and finally we can hook everything up to the model
+    //:text
+    bindText(viewmodel, element);
+    //:input
+    bindInput(viewmodel, element);
+    //:visible
+    bindVisible(viewmodel, element);
+    //@{action} use supportedEvents above
+    supportedEvents.forEach(eventType => bindAction(viewmodel, element, eventType));
+    //:ref
+    bindRefs(viewmodel, element);
+    //:component :{inputname}="{var}" and :inputs="{}"
+    bindComponents(viewmodel, element);
+    //:list= :component=
+    bindLists(viewmodel, element);
+
+    return viewmodel;
 }
+function bindLists(viewmodel, element) {
+    element.querySelectorAll('[\\:list]').forEach(el => {
+        console.log('list', el);
+    })
+}
+function bindComponents(viewmodel, element) {
+    element.querySelectorAll('[\\:component]').forEach(el => {
+        //let's make sure it's not a list or other component based inserter, this is JUST for single instance compnents
+        if (!el.attributes.getNamedItem(':list')) {
+            let attribute = el.attributes.getNamedItem(':component');
+            let template = allComponents[attribute.value];
+            let clonedTemplate = document.importNode(template.templateElement.content, true);
+            el.appendChild(clonedTemplate);
+            let entryElement = el.children[0];
+
+            //two ways, listing inputs to bind or handing over an object to bind all fields
+            let inputsAttribute = el.attributes.getNamedItem(':inputs');
+            if (inputsAttribute) {
+                //do the object binding
+
+                let inputs = {};
+                let viewmodelInputObject = viewmodel._data._data[inputsAttribute.value] ?? viewmodel._inputs._data[inputsAttribute.value];
+                if (!viewmodelInputObject) {
+                    console.error(`during object binding of inputs to component :inputs could not find target ${inputsAttribute.value}`);
+                } else {
+                    for (const componentDefinedInput in template.module.default.inputs) {
+                        inputs[componentDefinedInput] = viewmodelInputObject._data[componentDefinedInput] ?? template.module.default.inputs[componentDefinedInput];
+                    }
+                }
+
+                mount({
+                    inputs: ensureObservable(inputs),
+                    data: template.module.default.data,
+                    methods: template.module.default.methods
+                }, entryElement);
+            } else {
+                //do field binding
+                //DECISION: all bindings on a component are swallowed as input, if you want to do visibility or something like that, do it within or external to a component tag
+                let inputs = {};
+                let attributeDefinedInputs = [...el.attributes].filter(att => att.name.startsWith(':') && att.name != ':component');
+                for (const componentDefinedInput in template.module.default.inputs) {
+                    let foundBinding = attributeDefinedInputs.find(i => i.name.substr(1).toUpperCase() == componentDefinedInput.toUpperCase());
+
+                    if (foundBinding) {
+                        inputs[componentDefinedInput] = viewmodel._data._data[foundBinding.value] ?? viewmodel._inputs._data[foundBinding.value];
+                    } else {
+                        inputs[componentDefinedInput] = template.module.default.inputs[componentDefinedInput];
+                    }
+                }
+
+                mount({
+                    inputs: ensureObservable(inputs),
+                    data: template.module.default.data,
+                    methods: template.module.default.methods
+                }, entryElement);
+            }
+        }
+    })
+}
+
+function bindRefs(viewmodel, element) {
+    element.querySelectorAll('[\\:ref]').forEach(el => {
+        let attribute = el.attributes.getNamedItem(':ref');
+        viewmodel._methodContext.refs[attribute.value] = el;
+    });
+}
+function bindAction(viewmodel, element, eventType) {
+    element.querySelectorAll(`[\\@${eventType}]`).forEach(el => {
+        let attribute = el.attributes.getNamedItem(`@${eventType}`);
+
+        let action = viewmodel._methods[attribute.value];
+        if (action) {
+            el.addEventListener(eventType, ev => {
+                action(ev);
+            });
+        } else {
+            console.error(`found @${eventType}=${attribute.value} but no matching method name found on given model`);
+        }
+    })
+}
+function bindVisible(viewmodel, element) {
+    element.querySelectorAll('[\\:visible]').forEach(el => {
+        let attribute = el.attributes.getNamedItem(':visible');
+
+        let observable = viewmodel._data._data[attribute.value] ?? viewmodel._model.inputs._data[attribute.value];
+        if (observable) {
+            observable.subscribe(updatedValue => {
+                el.style.display = !!updatedValue.value ? '' : 'none';
+            });
+            el.style.display = !!observable.value ? '' : 'none';
+        } else {
+            console.error(`found :visible=${attribute.value} but no matching variable name found on given model`);
+            return;
+        }
+
+    });
+}
+function bindInput(viewmodel, element) {
+    element.querySelectorAll('[\\:value]').forEach(el => {
+        let attribute = el.attributes.getNamedItem(':value');
+
+        let observable = viewmodel._data._data[attribute.value] ?? viewmodel._model.inputs._data[attribute.value];
+        if (observable) {
+            el.addEventListener("input", ev => {
+                observable.value = el.value;
+            });
+            observable.subscribe(updatedValue => {
+                el.value = updatedValue.value;
+            });
+            el.value = observable.value;
+        } else {
+            console.error(`found :value=${attribute.value} but no matching variable name found on given model`);
+            return;
+        }
+
+    });
+}
+function bindText(viewmodel, element) {
+    element.querySelectorAll('[\\:text]').forEach(el => {
+        let attribute = el.attributes.getNamedItem(':text');
+
+        let observable = viewmodel._data._data[attribute.value] ?? viewmodel._model.inputs._data[attribute.value];
+        if (observable) {
+            observable.subscribe(updatedValue => {
+                el.textContent = updatedValue.value;
+            });
+            el.textContent = observable.value;
+        } else {
+            console.error(`found :text=${attribute.value} but no matching variable name found on given model`);
+            return;
+        }
+
+    });
+}
+
+
+async function loadComponentRecurse(name) {
+    //check if it's already been loaded and return early
+    let component = allComponents[name];
+    if (component && component.loaded) {
+        return;
+    }
+
+    //get the js and template, record as loaded
+    let module = await import(`./${name}.js`);
+    let template = await (await fetch(`./${name}`)).text();
+    component.loaded = true;
+    component.module = module;
+    component.template = template;
+    component.templateElement = document.createElement('template');
+    component.templateElement.innerHTML = template
+
+    //check for any sub components
+    component.templateElement.content.querySelectorAll('[\\:component]').forEach(c => {
+        let name = c.attributes.getNamedItem(':component').value;
+        if (!allComponents[name])
+            allComponents[name] = { loaded: false };
+    });
+
+    for (const nextComponent in allComponents) {
+        if (!allComponents[nextComponent].loaded) {
+            await loadComponentRecurse(nextComponent);
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+class Viewmodel {
+    constructor(model, element) {
+        incrementableId++;
+        this._id = incrementableId;
+        this._data = {};
+        this._inputs = {};
+        this._methods = {};
+        this._model = model;
+        this._element = element;
+
+        //data constructor first, then turn into observables
+        let constructedData = {};
+        if (typeof (model.data) == 'function') {
+            constructedData = model.data();
+        } else {
+            console.error('building viewmodel failed, data was not a constructor function');
+        }
+        if (typeof (this._data) != 'object') {
+            console.error('building viewmodel failed, data constructor did not return object', model.data);
+            constructedData = {};
+        }
+
+        this._data = new ObservableProxy(constructedData);
+        this._inputs = ensureObservable(model.inputs ?? {});
+
+        this._methodContext = {
+            inputs: this._inputs._proxy,
+            data: this._data._proxy,
+            refs: {},
+            methods: {},
+        };
+
+        let self = this;
+        if (model.methods && typeof (model.methods) == 'object') {
+            for (const methodKey in model.methods) {
+                let methodProxy = new Proxy(model.methods[methodKey], {
+                    apply(target, thisArg, argumentList) {
+                        return target.apply(self._methodContext, argumentList);
+                    }
+                })
+                this._methodContext.methods[methodKey] = methodProxy;
+                this._methods[methodKey] = methodProxy;
+            }
+        }
+    }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+function ensureObservable(item) {
+    return item instanceof ObservableProxy ? item : new ObservableProxy(item);
+}
+
+export class ObservableProxy {
+    constructor(value) {
+        incrementableId++;
+        this._id = incrementableId;
+        let self = this;
+        this._subscribers = [];
+
+        if (typeof (value) == 'object') {
+            if (Array.isArray(value)) {
+                this._data = value.map(item => ensureObservable(item));
+            } else {
+                this._data = {};
+                for (const key in value) {
+                    this._data[key] = ensureObservable(value[key]);
+                }
+            }
+            this._proxy = new Proxy(value, {
+                get(target, prop, receiver) {
+                    console.log('proxy get', self._id, self._data[prop], prop, receiver);
+                    if (self._data[prop])
+                        return self._data[prop]._proxy ?? self._data[prop].value ?? self._data[prop];
+                    else
+                        return undefined;
+                },
+                set(target, prop, newVal) {
+                    console.log('set', self._id, self._data[prop], prop, newVal);
+                    if (self._data[prop]) {
+                        if (self._data[prop]._proxy) {
+                            if (typeof (newVal) == 'object') {
+                                //self._data[prop] we could send a replaced() to this
+                                let observedNewval = ensureObservable(newVal);
+                                self._data[prop] = observedNewval;
+                                self.updated();
+                                return true;
+                            } else {
+                                console.log('converted observed to primitive');
+                                delete self._data[prop]._proxy;
+                                self._data[prop].value = newVal;
+                                return true;
+                            }
+                        } else {
+                            if (typeof (newVal) == 'object') {
+                                console.log('converted primitive to observable object');
+                                self._data[prop] = ensureObservable(newVal);
+                                return true;
+                            } else {
+                                if (Array.isArray(self._data)) {
+                                    if (isNaN(prop)) {
+                                        self._data[prop] = newVal;
+                                    } else {
+                                        self._data[prop].value = newVal;
+                                    }
+                                } else {
+                                    self._data[prop].value = newVal;
+                                }
+                                return true;
+                            }
+                        }
+                    } else {
+                        self._data[prop] = ensureObservable(newVal);
+                    }
+
+                    return true;
+                },
+                deleteProperty(target, key) {
+                    //
+                }
+            });
+        } else {
+            this._data = value;
+        }
+    }
+
+    // //called when primitive data model is directly updated
+    // updated(prev, updated) {
+    //     console.log('updated', this._id, prev, updated);
+    //     this._subscribers.forEach(s => s('updated', this));
+    // }
+    // //called when there is a swap of one observable taking another observable's place
+    // replaced(replacedby) {
+    //     console.log('replaced', this._id, this, replacedby);
+    //     this._subscribersChanged.forEach(s => s('replaced', this, replacedby));
+    // }
+    // //called when this observable is disappearing entirely
+    // removed() {
+    //     console.log('remove', this._id, this);
+    //     this._subscribers.forEach(s => s('removed', this));
+    // }
+    updated() {
+        this._subscribers.forEach(s => s(this));
+    }
+
+    subscribe(subscriber) {
+        this._subscribers.push(subscriber);
+    }
+
+    get value() {
+        return this._proxy ?? this._data;
+    }
+    set value(newValue) {
+        if (this._proxy) {
+            console.error('todo implement value set on proxy type')
+        } else if (this._data !== newValue) {
+            this._data = newValue;
+            this.updated();
+        }
+    }
+}
+

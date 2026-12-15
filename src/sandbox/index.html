@@ -46,7 +46,7 @@ ideas / docs / goals
         live bound <input type="text" :value="exampleBindingText" /> <br />
         action bound <input type="text" :value="exampleActionBoundText" /> <button type="button"
             @click="exampleActionBoundButton">Update</button> <br />
-        <div>
+        <div :visible="exampleBindingText">
             value: <span :text="exampleBindingText"></span>
         </div>
 
@@ -54,21 +54,23 @@ ideas / docs / goals
         <hr />
         <br />
 
-        <h2>this is a basic component binding with a primitive list of inputs and their targeted fields:</h2>
+        <h2>Basic Component</h2>
+        <p>this is a basic component binding with a primitive list of inputs and their targeted fields, it's bound to the above inputs to demonstrate push down ability</p>
         <div :component="examplecomponent" :examplePrimitiveInput="exampleBindingText"></div>
 
         <br />
         <hr />
         <br />
 
-        <h2>this is a component binding with an object of primitives that will be set as the input object:</h2>
+        <h2>Component</h2>
+        <p>this is a component binding with an object of primitives that will be set as the input object:</p>
         <div :component="examplecomponent" :inputs="exampleComponentBindingObject"></div>
 
         <br />
         <hr />
         <br />
 
-        <h2>this is a primitive list binding</h2>
+        <h2>primitive list binding</h2>
         <input type="text" :value="exampleListPrimitiveInputText" /> <button type="button"
             @click="exampleListPrimitiveAddButton">Add</button>
         <div :list="exampleListPrimitiveArray" :component="primitiveListComponent"></div>
@@ -77,7 +79,7 @@ ideas / docs / goals
         <hr />
         <br />
 
-        <h2>this is a model based list binding</h2>
+        <h2>model list binding</h2>
         <input type="text" :value="exampleListModelInputText1" /> <br />
         <input type="text" :value="exampleListModelInputText2" /> <br />
         <button type="button" @click="exampleListModelAddButton">Add</button>
