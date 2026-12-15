@@ -2,7 +2,6 @@ const allComponents = {};
 const supportedEvents = ['click', 'dblclick', 'mousedown', 'mouseup', 'mouseover', 'mousemove', 'mouseout', 'dragstart', 'drag', 'dragenter', 'dragleave', 'dragover', 'drop', 'dragend', 'keydown', 'keypress', 'keyup', 'load', 'unload', 'abort', 'error', 'resize', 'scroll', 'select', 'change', 'submit', 'reset', 'focus', 'blur', 'focusin', 'focusout', 'DOMActivate', 'DOMSubtreeModified', 'DOMNodeInserted', 'DOMNodeRemoved', 'DOMNodeRemovedFromDocument', 'DOMNodeInsertedIntoDocument', 'DOMAttrModified', 'DOMCharacterDataModified', 'loadstart', 'progress', 'loadend']
 var incrementableId = 0;
 
-
 export default async function mount(model, element) {
     //for selectors, this is an example of what you're looking for [\\:text] (you've forgotten the escape string like 5 times)
     if (!element) {
@@ -38,6 +37,10 @@ export default async function mount(model, element) {
     bindComponents(viewmodel, element);
     //:list= :component=
     bindLists(viewmodel, element);
+
+    if(typeof(viewmodel._model.mounted) == 'function') {
+        viewmodel._model.mounted.apply(viewmodel._methodContext);
+    }
 
     return viewmodel;
 }
@@ -245,54 +248,6 @@ async function loadComponentRecurse(name) {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 class Viewmodel {
     constructor(model, element) {
         incrementableId++;
@@ -340,55 +295,11 @@ class Viewmodel {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 function ensureObservable(item) {
     return item instanceof ObservableProxy ? item : new ObservableProxy(item);
 }
 
-export class ObservableProxy {
+class ObservableProxy {
     constructor(value) {
         incrementableId++;
         this._id = incrementableId;
@@ -463,6 +374,9 @@ export class ObservableProxy {
             this._data = value;
         }
     }
+
+    //these may be added in the future to make list element rebuilding more efficient
+    //but the current solution is... workable
 
     // //called when primitive data model is directly updated
     // updated(prev, updated) {

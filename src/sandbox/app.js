@@ -22,6 +22,8 @@ let model = {
         exampleListModelInputText1: 'first field',
         exampleListModelInputText2: 'second field',
     }),
+    mounted() {
+    },
     methods: {
         exampleActionBoundButton() {
             this.data.exampleBindingText = this.data.exampleActionBoundText;
