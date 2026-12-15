@@ -11,7 +11,8 @@ export default async function mount(model, element) {
 
     //first let's load all the components
     element.querySelectorAll('[\\:component]').forEach(c => {
-        allComponents[c.attributes.getNamedItem(':component').value] = { loaded: false };
+        if (!allComponents[c.attributes.getNamedItem(':component').value])
+            allComponents[c.attributes.getNamedItem(':component').value] = { loaded: false };
     })
     for (const componentName in allComponents) {
         if (!allComponents[componentName].loaded) {
@@ -40,10 +41,49 @@ export default async function mount(model, element) {
 
     return viewmodel;
 }
-function bindLists(viewmodel, element) {
-    element.querySelectorAll('[\\:list]').forEach(el => {
-        console.log('list', el);
+async function bindLists(viewmodel, element) {
+    element.querySelectorAll('[\\:list]').forEach(async el => {
+        let componentAttribute = el.attributes.getNamedItem(':component');
+        let template = allComponents[componentAttribute.value];
+        let inputKey = el.attributes.getNamedItem(':list').value;
+        let bindList = viewmodel._data._data[inputKey] ?? viewmodel._inputs._data[inputkey];
+
+        bindList.subscribe(l => handleListChanged(el, l, template));
+        handleListChanged(el, bindList, template)
     })
+}
+async function handleListChanged(el, bindList, template) {
+    el.innerHTML = '';
+    for (const bkey in bindList._data) {
+        let inputObject = bindList._data[bkey];
+        if (!inputObject._viewmodel) {
+            let clonedTemplate = document.importNode(template.templateElement.content, true);
+            el.appendChild(clonedTemplate);
+            if (inputObject._proxy) {
+                //object binding
+                let inputs = {};
+                for (const componentDefinedInput in template.module.default.inputs) {
+                    inputs[componentDefinedInput] = inputObject._data[componentDefinedInput] ?? template.module.default.inputs[componentDefinedInput];
+                }
+                inputObject._viewmodel = await mount({
+                    inputs: ensureObservable(inputs),
+                    data: template.module.default.data,
+                    methods: template.module.default.methods,
+                }, el.lastChild);
+            } else {
+                //item binding, probably should do something with these viewmodels
+                inputObject._viewmodel = await mount({
+                    inputs: ensureObservable({
+                        item: inputObject
+                    }),
+                    data: template.module.default.data,
+                    methods: template.module.default.methods,
+                }, el.lastChild);
+            }
+        } else {
+            el.appendChild(inputObject._viewmodel._element)
+        }
+    }
 }
 function bindComponents(viewmodel, element) {
     element.querySelectorAll('[\\:component]').forEach(el => {
@@ -99,7 +139,6 @@ function bindComponents(viewmodel, element) {
         }
     })
 }
-
 function bindRefs(viewmodel, element) {
     element.querySelectorAll('[\\:ref]').forEach(el => {
         let attribute = el.attributes.getNamedItem(':ref');
@@ -367,14 +406,12 @@ export class ObservableProxy {
             }
             this._proxy = new Proxy(value, {
                 get(target, prop, receiver) {
-                    console.log('proxy get', self._id, self._data[prop], prop, receiver);
                     if (self._data[prop])
                         return self._data[prop]._proxy ?? self._data[prop].value ?? self._data[prop];
                     else
                         return undefined;
                 },
                 set(target, prop, newVal) {
-                    console.log('set', self._id, self._data[prop], prop, newVal);
                     if (self._data[prop]) {
                         if (self._data[prop]._proxy) {
                             if (typeof (newVal) == 'object') {
@@ -387,12 +424,14 @@ export class ObservableProxy {
                                 console.log('converted observed to primitive');
                                 delete self._data[prop]._proxy;
                                 self._data[prop].value = newVal;
+                                self.updated();
                                 return true;
                             }
                         } else {
                             if (typeof (newVal) == 'object') {
                                 console.log('converted primitive to observable object');
                                 self._data[prop] = ensureObservable(newVal);
+                                self.updated();
                                 return true;
                             } else {
                                 if (Array.isArray(self._data)) {
@@ -404,17 +443,20 @@ export class ObservableProxy {
                                 } else {
                                     self._data[prop].value = newVal;
                                 }
+                                self.updated();
                                 return true;
                             }
                         }
                     } else {
                         self._data[prop] = ensureObservable(newVal);
+                        self.updated();
                     }
 
                     return true;
                 },
                 deleteProperty(target, key) {
-                    //
+                    delete self._data[key]
+                    return true;
                 }
             });
         } else {
