@@ -51,14 +51,14 @@ async function bindLists(viewmodel, element) {
         let inputKey = el.attributes.getNamedItem(':list').value;
         let bindList = viewmodel._data._data[inputKey] ?? viewmodel._inputs._data[inputKey];
         if (bindList) {
-            bindList.subscribe(l => handleListChanged(el, l, template));
-            handleListChanged(el, bindList, template)
+            bindList.subscribe(l => handleListChanged(viewmodel, el, l, template));
+            handleListChanged(viewmodel, el, bindList, template)
         } else {
             console.error(`could not find property to bind list to: ${inputKey}`)
         }
     })
 }
-async function handleListChanged(el, bindList, template) {
+async function handleListChanged(parentViewmodel, el, bindList, template) {
     el.innerHTML = '';
     for (const bkey in bindList._data) {
         let inputObject = bindList._data[bkey];
@@ -66,6 +66,18 @@ async function handleListChanged(el, bindList, template) {
             let clonedTemplate = document.importNode(template.templateElement.content, true);
             el.appendChild(clonedTemplate);
             let appendedChild = el.lastChild;
+
+            //wire up events
+            let events = {};
+            Object.entries(template.module.default.events ?? {}).forEach(([name, func]) => {
+                let found = [...el.attributes].find(att => att.name.toUpperCase() == `@${name.toUpperCase()}`);
+                if (found) {
+                    events[name] = parentViewmodel._methods[found.value];
+                } else {
+                    events[name] = () => { };
+                }
+            })
+
             if (inputObject._proxy) {
                 //object binding
                 let inputs = {};
@@ -76,6 +88,7 @@ async function handleListChanged(el, bindList, template) {
                 inputObject._viewmodel = await mount({
                     inputs: ensureObservable(inputs),
                     data: template.module.default.data,
+                    events: events,
                     methods: template.module.default.methods,
                     mounted: template.module.default.mounted,
                 }, appendedChild);
@@ -87,6 +100,7 @@ async function handleListChanged(el, bindList, template) {
                         item: inputObject
                     }),
                     data: template.module.default.data,
+                    events: events,
                     methods: template.module.default.methods,
                     mounted: template.module.default.mounted,
                 }, appendedChild);
@@ -106,8 +120,20 @@ function bindComponents(viewmodel, element) {
             el.appendChild(clonedTemplate);
             let entryElement = el.children[0];
 
+            //wire up events
+            let events = {};
+            Object.entries(template.module.default.events ?? {}).forEach(([name, func]) => {
+                let found = [...el.attributes].find(att => att.name.toUpperCase() == `@${name.toUpperCase()}`);
+                if (found) {
+                    events[name] = viewmodel._methods[found.value];
+                } else {
+                    events[name] = () => { };
+                }
+            })
+
             //two ways, listing inputs to bind or handing over an object to bind all fields
             let inputsAttribute = el.attributes.getNamedItem(':inputs');
+
             if (inputsAttribute) {
                 //do the object binding
 
@@ -126,6 +152,7 @@ function bindComponents(viewmodel, element) {
                     data: template.module.default.data,
                     methods: template.module.default.methods,
                     mounted: template.module.default.mounted,
+                    events: events,
                 }, entryElement);
             } else {
                 //do field binding
@@ -147,6 +174,7 @@ function bindComponents(viewmodel, element) {
                     data: template.module.default.data,
                     methods: template.module.default.methods,
                     mounted: template.module.default.mounted,
+                    events: events,
                 }, entryElement);
             }
         }
@@ -160,6 +188,9 @@ function bindRefs(viewmodel, element) {
 }
 function bindAction(viewmodel, element, eventType) {
     element.querySelectorAll(`[\\@${eventType}]`).forEach(el => {
+        if (el.attributes.getNamedItem(':component')) //this excludes the events binding on components
+            return;
+
         let attribute = el.attributes.getNamedItem(`@${eventType}`);
 
         let action = viewmodel._methods[attribute.value];
@@ -175,13 +206,26 @@ function bindAction(viewmodel, element, eventType) {
 function bindVisible(viewmodel, element) {
     element.querySelectorAll('[\\:visible]').forEach(el => {
         let attribute = el.attributes.getNamedItem(':visible');
+        let inverted = false;
+        let val = attribute.value;
+        if (attribute.value.startsWith('!')) {
+            inverted = true;
+            val = val.substr(1);
+        }
 
-        let observable = viewmodel._data._data[attribute.value] ?? viewmodel._model.inputs._data[attribute.value];
+        let observable = viewmodel._data._data[val] ?? viewmodel._model.inputs._data[val];
         if (observable) {
-            observable.subscribe(updatedValue => {
-                el.style.display = !!updatedValue.value ? '' : 'none';
-            });
-            el.style.display = !!observable.value ? '' : 'none';
+            if (!inverted) {
+                observable.subscribe(updatedValue => {
+                    el.style.display = !!updatedValue.value ? '' : 'none';
+                });
+                el.style.display = !!observable.value ? '' : 'none';
+            } else {
+                observable.subscribe(updatedValue => {
+                    el.style.display = !updatedValue.value ? '' : 'none';
+                });
+                el.style.display = !observable.value ? '' : 'none';
+            }
         } else {
             console.error(`found :visible=${attribute.value} but no matching variable name found on given model`);
             return;
@@ -269,6 +313,7 @@ class Viewmodel {
         this._data = {};
         this._inputs = {};
         this._methods = {};
+        this._events = model.events;
         this._model = model;
         this._element = element;
 
@@ -291,6 +336,7 @@ class Viewmodel {
             inputs: this._inputs._proxy,
             data: this._data._proxy,
             refs: {},
+            events: model.events,
             methods: {},
         };
 
@@ -304,6 +350,14 @@ class Viewmodel {
                 })
                 this._methodContext.methods[methodKey] = methodProxy;
                 this._methods[methodKey] = methodProxy;
+            }
+        }
+
+        if (model._events) {
+            for (const eventKey in model.events) {
+                let defaultMethod = () => { };
+                this._events[eventKey] = defaultMethod;
+                this._methodContext.events[eventKey] = defaultMethod;
             }
         }
     }
@@ -343,13 +397,13 @@ class ObservableProxy {
                             if (typeof (newVal) == 'object') {
                                 //self._data[prop] we could send a replaced() to this
                                 let observedNewval = ensureObservable(newVal);
-                                if(Array.isArray(self._data[prop]._data) && Array.isArray(newVal)) {
+                                if (Array.isArray(self._data[prop]._data) && Array.isArray(newVal)) {
                                     //a little shim here to maintain full replace list subscriptions for list changes
                                     observedNewval._subscribers = self._data[prop]._subscribers;
                                 }
                                 self._data[prop] = observedNewval;
                                 self.updated();
-                                if(Array.isArray(self._data[prop]._data) && Array.isArray(newVal)) {
+                                if (Array.isArray(self._data[prop]._data) && Array.isArray(newVal)) {
                                     //a little shim is for executing the updates passed from the previous list
                                     self._data[prop].updated();
                                 }
