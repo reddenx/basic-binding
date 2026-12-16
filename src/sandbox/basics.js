@@ -286,6 +286,8 @@ async function loadComponentRecurse(name) {
         console.error('failed to load template', name)
         return false;
     }
+    template = template.trim(); //leading and traling whitespace mess up node generation when assumed nodes inserted are 1
+
     component.loaded = true;
     component.module = module;
     component.template = template;

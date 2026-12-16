@@ -1,4 +1,4 @@
-import mount, { ObservableProxy} from './basics.js'
+import mount from './basics.js'
 
 let model = {
     inputs: {},
@@ -39,7 +39,5 @@ let model = {
         }
     }
 }
-
-// window.test = new ObservableProxy(model.data());
 
 window.test = await mount(model);
