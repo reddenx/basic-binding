@@ -38,9 +38,7 @@ export default async function mount(model, element) {
     //:list= :component=
     bindLists(viewmodel, element);
 
-    if (typeof (viewmodel._model.mounted) == 'function') {
-        viewmodel._model.mounted.apply(viewmodel._methodContext);
-    }
+    viewmodel._mounted.apply(viewmodel._methodContext);
 
     return viewmodel;
 }
@@ -213,7 +211,7 @@ function bindVisible(viewmodel, element) {
             val = val.substr(1);
         }
 
-        let observable = viewmodel._data._data[val] ?? viewmodel._model.inputs._data[val];
+        let observable = viewmodel._data._data[val] ?? viewmodel._inputs._data[val];
         if (observable) {
             if (!inverted) {
                 observable.subscribe(updatedValue => {
@@ -237,15 +235,39 @@ function bindInput(viewmodel, element) {
     element.querySelectorAll('[\\:value]').forEach(el => {
         let attribute = el.attributes.getNamedItem(':value');
 
-        let observable = viewmodel._data._data[attribute.value] ?? viewmodel._model.inputs._data[attribute.value];
+        let observable = viewmodel._data._data[attribute.value] ?? viewmodel._inputs._data[attribute.value];
         if (observable) {
-            el.addEventListener("input", ev => {
-                observable.value = el.value;
-            });
-            observable.subscribe(updatedValue => {
-                el.value = updatedValue.value;
-            });
-            el.value = observable.value;
+            if (el.tagName.toUpperCase() == 'INPUT') {
+                let inputType = el.attributes.getNamedItem('type').value;
+                if (['checkbox', 'radio'].includes(inputType)) {
+                    //special case boolean conversions
+                    el.addEventListener('change', ev => {
+                        observable.value = el.checked;
+                    });
+                    observable.subscribe(updatedValue => {
+                        el.checked = !!updatedValue.value;
+                    });
+                    el.checked = !!observable.value;
+                } else {
+                    //normal input events from text, date, etc...
+                    el.addEventListener('input', ev => {
+                        observable.value = el.value;
+                    });
+                    observable.subscribe(updatedValue => {
+                        el.value = updatedValue.value;
+                    });
+                    el.value = observable.value;
+                }
+            } else {
+                //TODO further bindings like select, and other things here, defaulting to input and value for now to handle common case of textarea
+                el.addEventListener('input', ev => {
+                    observable.value = el.value;
+                });
+                observable.subscribe(updatedValue => {
+                    el.value = updatedValue.value;
+                });
+                el.value = observable.value;
+            }
         } else {
             console.error(`found :value=${attribute.value} but no matching variable name found on given model`);
             return;
@@ -257,7 +279,7 @@ function bindText(viewmodel, element) {
     element.querySelectorAll('[\\:text]').forEach(el => {
         let attribute = el.attributes.getNamedItem(':text');
 
-        let observable = viewmodel._data._data[attribute.value] ?? viewmodel._model.inputs._data[attribute.value];
+        let observable = viewmodel._data._data[attribute.value] ?? viewmodel._inputs._data[attribute.value];
         if (observable) {
             observable.subscribe(updatedValue => {
                 el.textContent = updatedValue.value;
@@ -316,7 +338,7 @@ class Viewmodel {
         this._inputs = {};
         this._methods = {};
         this._events = model.events;
-        this._model = model;
+        this._mounted = typeof (model.mounted) == 'function' ? model.mounted : (() => { });
         this._element = element;
 
         //data constructor first, then turn into observables
