@@ -4,6 +4,14 @@ const supportedBooleanBindings = ['contenteditable', 'controls', 'disabled', 'dr
 const supportedStringBindings = ['alt', 'href', 'id', 'list', 'method', 'muted', 'pattern', 'placeholder', 'poster', 'referrerpolicy', 'rel', 'role', 'scope', 'shape', 'sizes', 'src', 'srclang', 'summary', 'target', 'title', 'translate', 'type', 'usemap', 'wrap'];
 const supportedNumberBindings = ['cols', 'height', 'high', 'low', 'max', 'maxlength', 'minlength', 'min', 'optimum', 'rows', 'rowspan', 'size', 'span', 'start', 'step', 'tabindex', 'width'];
 const supportedTagsForTwoWayBindings = ['input', 'textarea', 'select']
+var _incrementableId = 0;
+function nextId() { return ++_incrementableId; }
+
+//goals this time around:
+// - inline list and component templating
+// - all input types (textarea, select, radio, etc.)
+// - expand attribute bindings to all common attributes and their primitive type conversions (boolean, number, string)
+
 //select has several options (no pun intended):
 // :selected="varname" would receive an option on selection change
 // 1. :options data format: [{name: 'name', value: 'value'}]
@@ -13,8 +21,10 @@ const supportedTagsForTwoWayBindings = ['input', 'textarea', 'select']
 // <select :model="variablename" :options="optionsData" />
 // if multiple selection enabled, selected data bind will be array of name/value values
 
-
-var incrementableId = 0;
+//radio inputs are goofy, but doable, something like
+// <input type="radio" :model="varname" name="group1" value="valuehere"/>
+// <input type="radio" :model="varname" name="group1" value="anotherValue"/>
+// there's not a lot of other options for binding without getting weird with generating labels and getting complicated and handholdy, let's just leave it as self-defining
 
 export default async function mount(model, element) {
     if (!element) {
@@ -88,8 +98,7 @@ async function loadComponentRecurse(name) {
  */
 class Viewmodel {
     constructor(model, element) {
-        incrementableId++;
-        this._id = incrementableId;
+        this._id = nextId();
         this._data = {};
         this._inputs = {};
         this._methods = {};
@@ -145,8 +154,7 @@ class Viewmodel {
 
 class ObservableProxy {
     constructor(value) {
-        incrementableId++;
-        this._id = incrementableId;
+        this._id = nextId();
         let self = this;
         this._subscribers = [];
 
