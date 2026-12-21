@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>binding sandbox</title>
+    <script src="./app.js" type="module"></script>
+    <link rel="icon" type="image/x-icon" href="data:,">
+</head>
+
+<body>
+    <div>
+        <div>this is a basic binding</div>
+        <div :text="basicTextBinding"></div>
+        <div>
+            <input type="text" :disabled="basicDisableCheckbox" :value="basicTextBinding" />
+        </div>
+        <div>
+            <input id="basic-disable-1" type="checkbox" :value="basicDisableCheckbox" />
+            <label for="basic-disable-1">disable input</label>
+        </div>
+    </div>
+    </div>
+    <hr />
+    <div :inputs="basicInlineComponentData">
+        <div>this is an inline template for a component</div>
+        <div :text="boundText"></div>
+        <div><input type="text" :value="boundText" /></div>
+    </div>
+    <hr />
+    <div>
+        <div>an inline list binding</div>
+        <div :list="item in inlineListBindingData">
+            <div>
+                <div>I'm a list item with data: <span :text="item.boundText"></span></div>
+                <div><input type="text" :value="item.boundText" /></div>
+            </div>
+        </div>
+    </div>
+    <hr />
+    <div>
+        TODO component list binding
+    </div>
+    <hr />
+    <div>
+        TODO class and style bindings
+    </div>
+    <hr />
+    <div>
+        TODO boolean, string, number attribute bindings
+    </div>
+    <hr />
+    <div>
+        TODO the odd input type bindings (select, textarea, radio, checkbox)
+    </div>
+</body>
+
+<style>
+    body {
+        background-color: #222020;
+        color: rgb(230, 220, 220);
+        font-family: monospace;
+        font-weight: bold;
+        font-size: 16px;
+    }
+</style>
+
+</html>

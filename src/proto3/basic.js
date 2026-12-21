@@ -11,6 +11,11 @@ function nextId() { return ++_incrementableId; }
 // - inline list and component templating
 // - all input types (textarea, select, radio, etc.)
 // - expand attribute bindings to all common attributes and their primitive type conversions (boolean, number, string)
+// - class and style binding system
+
+//inline components
+// - must consider local and parent scopes, this might be best represented as an array or some traversable structure to traverse when a local miss happens during binding
+// - this could be represented as a ._parent on a generated binding viewmodel/template
 
 //select has several options (no pun intended):
 // :selected="varname" would receive an option on selection change
