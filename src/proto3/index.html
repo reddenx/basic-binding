@@ -11,11 +11,13 @@
     <div>
         <div>this is a basic binding</div>
         <div :text="basicTextBinding"></div>
+        <div :show="!basicTextBinding">type something</div>
         <div>
-            <input type="text" :disabled="basicDisableCheckbox" :value="basicTextBinding" />
+            <input type="text" :disabled="basicDisableCheckbox" :model="basicTextBinding"
+                :placeholder="boundListText" />
         </div>
         <div>
-            <input id="basic-disable-1" type="checkbox" :value="basicDisableCheckbox" />
+            <input id="basic-disable-1" type="checkbox" :model="basicDisableCheckbox" />
             <label for="basic-disable-1">disable input</label>
         </div>
     </div>
@@ -24,37 +26,73 @@
     <div :inputs="basicInlineComponentData">
         <div>this is an inline template for a component</div>
         <div :text="boundText"></div>
-        <div><input type="text" :value="boundText" /></div>
+        <div><input type="text" :model="boundText" /></div>
     </div>
     <hr />
     <div>
         <div>an inline list binding</div>
-        <div :list="item in inlineListBindingData">
+        <div :for="item in inlineListBindingData">
             <div>
                 <div>I'm a list item with data: <span :text="item.boundText"></span></div>
-                <div><input type="text" :value="item.boundText" /></div>
+                <div><input type="text" :model="item.boundText" /></div>
             </div>
         </div>
     </div>
     <hr />
     <div>
-        TODO component list binding
+        <div>an external component object binding</div>
+        <div :component="components/externalObjectComponent" :inputs="externalObjectComponentInputs"></div>
     </div>
     <hr />
     <div>
-        TODO class and style bindings
+        <div>some class and style bindings</div>
+        <div>
+            <input type="checkbox" :model="redTextCheckboxClass" />
+            <span class="emphasis" :class="classObjectBinding">
+                text is red when checked with .red class and should not lose it's background class color
+            </span>
+        </div>
+        <div>
+            <input type="checkbox" :model="redTextCheckboxStyle" @change="redStyleCheckboxChanged" />
+            <span :style="styleObjectBinding" style="background-color: rgba(255, 255, 255, .3);">
+                text is red when checked with style attribute color: red; and should not lose it's background style
+                color
+            </span>
+        </div>
     </div>
     <hr />
     <div>
-        TODO boolean, string, number attribute bindings
-    </div>
-    <hr />
-    <div>
+        <div>Select with dynamic options</div>
+        <div>
+            add another option:
+            <input type="text" :model="addOptionInputText" />
+            <button type="button" @click="addOptionButtonPressed">add</button>
+        </div>
+        <select :options="dynamicOptionsBasicList" :model="selectedOption"></select>
+        <div :text="selectedOption"></div>
+
         TODO the odd input type bindings (select, textarea, radio, checkbox)
+
+    </div>
+    <hr />
+    <div>
+        <div>
+        <textarea :model="testTextArea"></textarea>
+        </div>
+        <p :text="testTextArea"></p>
     </div>
 </body>
 
 <style>
+    .emphasis {
+        font-style: italic;
+        background-color: rgba(255, 255, 255, .3);
+    }
+
+    .red {
+        color: red;
+    }
+
     body {
         background-color: #222020;
         color: rgb(230, 220, 220);
