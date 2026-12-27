@@ -14,7 +14,8 @@ const model = {
         classObjectBinding: {},
         radioSelectionText: '',
         radioSelectionText2: '',
-        testTextArea: 'test area text'
+        testTextArea: 'test area text',
+        inlineListBindingData: [{ boundText: 'first item', boundArray: ['one', 'two', 'three'] }, { boundText: 'second item', boundArray: ['four', 'five'] }],
     }),
     methods: {
         addOptionButtonPressed(ev) {

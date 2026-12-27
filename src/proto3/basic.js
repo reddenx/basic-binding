@@ -1,4 +1,5 @@
 const allComponents = {};
+const inlineComponents = {};
 const supportedEvents = ['change', 'click', 'dblclick', 'mousedown', 'mouseup', 'mouseover', 'mousemove', 'mouseout', 'dragstart', 'drag', 'dragenter', 'dragleave', 'dragover', 'drop', 'dragend', 'input', 'keydown', 'keypress', 'keyup', 'load', 'unload', 'abort', 'error', 'resize', 'scroll', 'select', 'submit', 'reset', 'focus', 'blur', 'focusin', 'focusout', 'DOMActivate', 'DOMSubtreeModified', 'DOMNodeInserted', 'DOMNodeRemoved', 'DOMNodeRemovedFromDocument', 'DOMNodeInsertedIntoDocument', 'DOMAttrModified', 'DOMCharacterDataModified', 'loadstart', 'progress', 'loadend']
 const supportedBooleanBindings = ['contenteditable', 'controls', 'disabled', 'draggable', 'hidden', 'loop', 'multiple', 'muted', 'name', 'novalidate', 'open', 'playsinline', 'preload', 'readonly', 'required', 'reversed', 'selected', 'spellcheck'];
 const supportedStringBindings = ['alt', 'href', 'id', 'method', 'muted', 'pattern', 'placeholder', 'poster', 'referrerpolicy', 'rel', 'role', 'scope', 'shape', 'sizes', 'src', 'srclang', 'summary', 'target', 'title', 'translate', 'type', 'usemap', 'value', 'wrap'];
@@ -57,6 +58,31 @@ async function loadComponentsRecusively(element) {
             await loadComponentRecurse(componentName);
         }
     }
+    //extact inline components, first on main element, then on loaded components
+    extractInlineTemplates(element);
+    for (const componentName in allComponents) {
+        extractInlineTemplates(allComponents[componentName].templateElement);
+    }
+}
+
+function extractInlineTemplates(element) {
+
+    //TODO this really basic method has a side effect of creating extra template definitions and is just not great practice
+    //  the iteration on the first queryselector will iterate over already removed subtemplates
+
+    if (element.tagName.toUpperCase() == 'TEMPLATE')
+        element = element.content;
+
+    [...element.querySelectorAll('[\\:for]')].filter(e => !e.hasAttribute('[\\:component]') && !e.hasAttribute('[\\:template-id]')).forEach(el => {
+        let id = nextId()
+        el.setAttribute(':template-id', id);
+        let html = el.innerHTML;
+        el.innerHTML = '';
+        inlineComponents[id] = document.createElement('template');
+        inlineComponents[id].innerHTML = html;
+        extractInlineTemplates(inlineComponents[id]);
+    });
+
 }
 
 async function loadComponentRecurse(name) {
@@ -106,7 +132,7 @@ async function loadComponentRecurse(name) {
  * this class takes a model and element, builds up it's internal structure, constructs the data, and generates proxies around all data and methods, redirecting all method context to a similar proxies structure as the input model
  */
 class Viewmodel {
-    constructor(model, element) {
+    constructor(model, element, parent, scope) {
         this._id = nextId();
         this._data = {};
         this._inputs = {};
@@ -116,6 +142,8 @@ class Viewmodel {
         this._mounted = typeof (model.mounted) == 'function' ? model.mounted : (() => { });
         this._hasMounted = false; //tracks the one-time call of mounting on application start, prevents multiple calls to mounting if parent mounts create subviewmodels during first mounting pass which would execute immediately (annoying workaround)
         this._element = element;
+        this._scope = scope;
+        this._parent = parent;
 
         //data constructor first, then turn into observables
         let constructedData = {};
@@ -295,7 +323,7 @@ class ObservableProxy {
     }
 }
 
-async function mountInternal(model, element, parent, scope) {
+function mountInternal(model, element, parent, scope) {
     let viewmodel = new Viewmodel(model, element, parent, scope);
 
     //do all the wiring up
@@ -308,7 +336,7 @@ async function mountInternal(model, element, parent, scope) {
     bindStringAttributes(viewmodel, element);
     bindNumberAttributes(viewmodel, element);
     bindComponents(viewmodel, element);
-    // bindLists(viewmodel, element);
+    bindLists(viewmodel, element);
     return viewmodel;
 }
 
@@ -318,13 +346,15 @@ function ensureObservable(item) {
 
 function getCorrectlyScopedObservable(viewmodel, target) {
     let observable = null;
-    if (viewmodel.scope) {
+    if (viewmodel._scope) {
         //check locally cause we found scope prefix
-        if(target == viewmodel.scope) {
+        if (target == viewmodel._scope) {
             //if scope matches exactly, use whole data value
-            console.error('TODO - finish primitive full scope lookup thingy or whatever')
-        } else if (target.startsWith(viewmodel.scope + '.')) {
-            let realVariableName = target.substring(viewmodel.scope.length + 1);
+            // console.error('TODO - finish primitive full scope lookup thingy or whatever')
+            //we only check for inputs on subitems, they're injected as inputs from the list system
+            observable = viewmodel._inputs;
+        } else if (target.startsWith(viewmodel._scope + '.')) {
+            let realVariableName = target.substring(viewmodel._scope.length + 1);
             observable = viewmodel._data._data[realVariableName] ?? viewmodel._inputs._data[realVariableName];
         } else {
             //check parent scope cause no scoping prefix was found
@@ -584,8 +614,8 @@ function bindModelToSelect(element, viewmodel, observable) {
 }
 
 function bindComponents(viewmodel, element) {
-    element.querySelectorAll('[\\:component]').forEach(el => {
-        //todo
+    [...element.querySelectorAll('[\\:component]')].filter(el => !el.hasAttribute(':list')).forEach(el => {
+        //
     });
 }
 
@@ -594,6 +624,60 @@ function bindLists(viewmodel, element) {
     //  if array is a list of primitives, they will be bound to the 'item' field on input
     //:for='varname in array' -- inline component with scoping name
     //  if array is a list of primitives, the scope variable can be used in place
+
     element.querySelectorAll('[\\:for]').forEach(el => {
+        //determine inline or component based
+        let attribute = el.getAttribute(':for')
+        let regexMatch = attribute.match(/([\w\d]+)\s+in\s+(.+)/);
+        if (el.hasAttribute(':component')) {
+            //component based
+            let template = allComponents[el.getAttribute(':component')];
+            let observable = getCorrectlyScopedObservable(viewmodel, attribute);
+            if (observable) {
+                observable.subscribe(newVal => rebuildListBody(viewmodel, el, observable, template.templateElement.content, template.module, null));
+                rebuildListBody(viewmodel, el, observable, template.templateElement.content, template.module, null);
+            } else {
+                console.error(`found :for=${attribute} but no matching variable name found on given model tree`);
+            }
+        } else if (regexMatch.length == 3) {
+            //inline based
+            let template = inlineComponents[el.getAttribute(':template-id')];
+            let scope = regexMatch[1].trim();
+            let listBindTarget = regexMatch[2].trim();
+            let observable = getCorrectlyScopedObservable(viewmodel, listBindTarget);
+            if (observable) {
+                observable.subscribe(newVal => rebuildListBody(viewmodel, el, observable, template.content, null, scope));
+                rebuildListBody(viewmodel, el, observable, template.content, null, scope);
+            } else {
+                console.error(`found :for=${attribute} but no matching variable name found on given model tree`);
+            }
+        } else {
+            console.error(`found :for=${attribute} was not in a format accepted for the binding`);
+        }
     });
+}
+
+function rebuildListBody(parent, containerElement, observableArray, templateContent, module, scope) {
+    containerElement.innerHTML = '';
+    for (const key in observableArray._data) {
+        let observable = observableArray._data[key];
+        if (!observable._viewmodel) {
+            //new item, make viewmodel and bind to template
+
+            let clonedTemplate = document.importNode(templateContent, true);
+            //this is a pretty bad compromise, cloned templates can have multiple elements and there's just not a good way of selecting them together for binding, it's quite annoying and may impose issues later
+            let newChild = document.createElement('span'); 
+            newChild.appendChild(clonedTemplate);
+            containerElement.appendChild(newChild);
+
+            observable._viewmodel = { _element: newChild };
+            observable._viewmodel = mountInternal(module ?? {
+                inputs: observable,
+                data: () => ({})
+            }, newChild, parent, scope);
+        } else {
+            //old item, just add the existing bound element that was previously set up
+            containerElement.appendChild(observable._viewmodel._element);
+        }
+    }
 }

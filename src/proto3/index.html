@@ -21,7 +21,6 @@
             <label for="basic-disable-1">disable input</label>
         </div>
     </div>
-    </div>
     <hr />
     <div :inputs="basicInlineComponentData">
         <div>this is an inline template for a component</div>
@@ -35,6 +34,9 @@
             <div>
                 <div>I'm a list item with data: <span :text="item.boundText"></span></div>
                 <div><input type="text" :model="item.boundText" /></div>
+                <div :for="sub in item.boundArray">
+                    [<span :text="sub">|</span>]
+                </div>
             </div>
         </div>
     </div>
@@ -77,7 +79,7 @@
     <hr />
     <div>
         <div>
-        <textarea :model="testTextArea"></textarea>
+            <textarea :model="testTextArea"></textarea>
         </div>
         <p :text="testTextArea"></p>
     </div>
