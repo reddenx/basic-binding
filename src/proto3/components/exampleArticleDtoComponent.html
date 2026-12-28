@@ -1,0 +1,14 @@
+<div>
+    <div :text="title"></div>
+    <div :text="description"></div>
+    <div :for="tag in tags">
+        [<span :text="tag"></span>]
+    </div>
+    <div>
+        <input type="text" :model="newTagTextInput" placeholder="new tag" />
+        <button type="button" @click="addNewTagButtonPressed">+</button>
+    </div>
+    <div>
+        <button @click="deleteButtonPressed">DELETE</button>
+    </div>
+</div>

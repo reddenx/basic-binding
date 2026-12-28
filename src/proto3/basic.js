@@ -1,25 +1,28 @@
 const allComponents = {};
 const inlineComponents = {};
+const globalMountsToRun = [];
 const supportedEvents = ['change', 'click', 'dblclick', 'mousedown', 'mouseup', 'mouseover', 'mousemove', 'mouseout', 'dragstart', 'drag', 'dragenter', 'dragleave', 'dragover', 'drop', 'dragend', 'input', 'keydown', 'keypress', 'keyup', 'load', 'unload', 'abort', 'error', 'resize', 'scroll', 'select', 'submit', 'reset', 'focus', 'blur', 'focusin', 'focusout', 'DOMActivate', 'DOMSubtreeModified', 'DOMNodeInserted', 'DOMNodeRemoved', 'DOMNodeRemovedFromDocument', 'DOMNodeInsertedIntoDocument', 'DOMAttrModified', 'DOMCharacterDataModified', 'loadstart', 'progress', 'loadend']
 const supportedBooleanBindings = ['contenteditable', 'controls', 'disabled', 'draggable', 'hidden', 'loop', 'multiple', 'muted', 'name', 'novalidate', 'open', 'playsinline', 'preload', 'readonly', 'required', 'reversed', 'selected', 'spellcheck'];
-const supportedStringBindings = ['alt', 'href', 'id', 'method', 'muted', 'pattern', 'placeholder', 'poster', 'referrerpolicy', 'rel', 'role', 'scope', 'shape', 'sizes', 'src', 'srclang', 'summary', 'target', 'title', 'translate', 'type', 'usemap', 'value', 'wrap'];
+const supportedStringBindings = ['alt', 'href', 'id', 'method', 'muted', 'pattern', 'placeholder', 'poster', 'referrerpolicy', 'rel', 'role', 'scope', 'shape', 'sizes', 'src', 'srclang', 'style', 'summary', 'target', 'title', 'translate', 'type', 'usemap', 'value', 'wrap'];
 const supportedNumberBindings = ['cols', 'height', 'high', 'low', 'max', 'maxlength', 'minlength', 'min', 'optimum', 'rows', 'rowspan', 'size', 'span', 'start', 'step', 'tabindex', 'width'];
 var _incrementableId = 0;
 function nextId() { return ++_incrementableId; }
 
 //goals this time around:
-// - inline list and component templating
-// - all input types (textarea, select, radio, etc.)
+// - x inline list templating
+// - x all input types (textarea, select, radio, etc.)
+//     limitation: select option trees aren't live bound and only change on main object replacement (solvable)
 // - x expand attribute bindings to all common attributes and their primitive type conversions (boolean, number, string)
-// - class and style binding systems
+// - x class and style binding systems
+//     limitation: style is just plain text binding, I got bored of it
 // - watch() functionality for inputs/data of a viewmodel, fired AFTER changes occurred
 
-//inline components
+//x inline components - decided against this
 // - must consider local and parent scopes, this might be best represented as an array or some traversable structure to traverse when a local miss happens during binding
 // - this could be represented as a ._parent on a generated binding viewmodel/template
 // - could also allow scoping correctly with a named scope variable like 'listItem in listVariable' and while binding anything listItem. is local and everything else is parent scoped
 
-//select has several options (no pun intended):
+//x select has several options (no pun intended):
 // :model="varname" would receive an option on selection change
 // 1. :options data format: [{name: 'name', value: 'value'}]
 // 2. :options data format for groups: [{group: {name: 'group name', options: [{name: 'name', value: 'value'}]}}]
@@ -28,7 +31,7 @@ function nextId() { return ++_incrementableId; }
 // <select :model="variablename" :options="optionsData" />
 // if multiple selection enabled, selected data bind will be array of name/value values
 
-//radio inputs are goofy, but doable, something like
+//x radio inputs are goofy, but doable, something like
 // <input type="radio" :model="varname" name="group1" value="valuehere"/>
 // <input type="radio" :model="varname" name="group1" value="anotherValue"/>
 // there's not a lot of other options for binding without getting weird with generating labels and getting complicated and handholdy, let's just leave it as self-defining
@@ -44,6 +47,8 @@ export default async function mount(model, element) {
 
     //fire this models's mounted method - this will recurse the the data structure and fire mounted on all attached viewmodels as well
     viewmodel.mounted();
+
+    runPendingMounts();
 
     return viewmodel;
 }
@@ -188,24 +193,34 @@ class Viewmodel {
                 this._methodContext.events[eventKey] = defaultMethod;
             }
         }
+
+        globalMountsToRun.push(this);
     }
 
     mounted() {
-        console.error('TODO - mount traversal incomplete')
         //call own mounted method first?
         //traverse sub viewmodels and fire their mounted() methods if the _hasMounted is false
         //  this may require either repeated recursive depth seeking OR some sort of flattened loop... either way, the whole tree gets re-evaulated after each mount run unfortunately
 
         //it may be a good idea in the future to provide an unmount functionality, though it's not recommended practice for such sub-model autonomy within the bound datastructure... maybe I should just leave it an antipattern and move on.
+
+        if (!this._hasMounted) {
+            this._hasMounted = true;
+            this._mounted.apply(this._methodContext);
+        }
     }
 }
 
 class ObservableProxy {
     constructor(value) {
         this._id = nextId();
-        let self = this;
         this._subscribers = [];
 
+        this.rebuildDataAndProxy(value);
+    }
+
+    rebuildDataAndProxy(value) {
+        let self = this;
         if (typeof (value) == 'object') {
             if (Array.isArray(value)) {
                 this._data = value.map(item => ensureObservable(item));
@@ -315,7 +330,9 @@ class ObservableProxy {
     }
     set value(newValue) {
         if (this._proxy) {
-            console.error('todo implement value set on proxy type')
+            //todo reimplement value set on proxy type, this basic proxy over may recurse infinitely, also may strip subscriptions of with like-like replacements
+            this.rebuildDataAndProxy(newValue);
+            this.updated();
         } else if (this._data !== newValue) {
             this._data = newValue;
             this.updated();
@@ -332,12 +349,23 @@ function mountInternal(model, element, parent, scope) {
     bindShow(viewmodel, element);
     bindActions(viewmodel, element);
     bindRefs(viewmodel, element);
+    bindClass(viewmodel, element);
+    bindStyle(viewmodel, element);
     bindBooleanAttributes(viewmodel, element);
     bindStringAttributes(viewmodel, element);
     bindNumberAttributes(viewmodel, element);
     bindComponents(viewmodel, element);
     bindLists(viewmodel, element);
     return viewmodel;
+}
+
+function runPendingMounts() {
+    let pendingMounts = globalMountsToRun.filter(vm => !vm._hasMounted);
+    do {
+        pendingMounts.forEach(vm => { 
+            vm.mounted() 
+        });
+    } while ((pendingMounts = globalMountsToRun.filter(vm => !vm._hasMounted)).length > 1);
 }
 
 function ensureObservable(item) {
@@ -606,16 +634,150 @@ function bindModelToSelect(element, viewmodel, observable) {
     //  options can be simple ['a', 'b', 'c']
     //  complex including groups: [ {name: 'name1', value: 'value1', selected: false, disabled: false }, {group: 'groupname', disabled: false, options: [...]}]
 
-    //on model change, hunt options tree and mark selected
+    let changed = updatedValue => {
+        if (element.hasAttribute('multiple')) {
+            [...element.options].forEach(opt => {
+                opt.selected = updatedValue.value.includes(opt.value)
+            })
+        } else {
+            element.value = updatedValue.value;
+        }
+    }
 
-    //on options change, reconstruct options html
+    //OPTIONS STUFF
+    if (element.hasAttribute(':options')) {
+        //dynamic options
+        let optionsTarget = element.getAttribute(':options');
+        let options = getCorrectlyScopedObservable(viewmodel, optionsTarget);
 
-    //on selection change... should just be record event data to model
+        if (options) {
+            let optionsChanged = updatedValue => {
+                element.innerHTML = '';
+                if (!updatedValue.value.length) {
+                    //list is empty, leave no options from clear
+                    //TODO maybe reset value as well? nah not for now
+                    return;
+                } else {
+                    updatedValue._data.forEach(i => buildOptionElementTreeItem(element, i, observable.value));
+                }
+                //if primitive list, just simple options with text filler
+                //if complex list, build it out
+            };
+            options.subscribe(optionsChanged);
+            optionsChanged(options);
+        } else {
+            console.error(`found :options=${optionsTarget} but no matching variable name found on given model tree`);
+        }
+    }
+
+    //VALUE STUFF
+    element.addEventListener('change', ev => {
+        if (element.hasAttribute('multiple')) {
+            observable.value = [...element.selectedOptions].map(opt => opt.value);
+        } else {
+            observable.value = element.value;
+        }
+    });
+    observable.subscribe(changed);
+    changed(observable);
+}
+
+function buildOptionElementTreeItem(element, option, currentValue) {
+    //todo, with more context this COULD refresh structure and whatnot but I'm tired so it's just gonna be a simple thing
+    if (!option._proxy) {
+        //primitive value, setup bound text
+        let optionNode = document.createElement('option');
+        optionNode.text = option.value;
+        optionNode.value
+        if (currentValue == option.value)
+            optionNode.selected = true;
+
+        //removed for simplicity, would be weird if only some of this was reactive while others weren't
+        //option.subscribe(newVal => optionNode.text = newVal.value);
+
+        element.appendChild(optionNode)
+    } else {
+        if (option.value.group) {
+            let groupNode = document.createElement('optgroup')
+            groupNode.label = option.value.group;
+            option._data.options._data.forEach(i => buildOptionElementTreeItem(groupNode, i, currentValue));
+            element.appendChild(groupNode);
+        } else {
+            let optionNode = document.createElement('option');
+            optionNode.value = option.value.value;
+            optionNode.text = option.value.name ?? option.value.value;
+            if (currentValue == option.value.value)
+                optionNode.selected = true;
+            element.appendChild(optionNode);
+        }
+    }
+}
+
+function bindClass(viewmodel, element) {
+    //two ways
+    // :class :class.classname="booleanevaluatedvariable" ...
+    // :class="arrayofstrings"
+    // or both?
+    element.querySelectorAll('[\\:class]').forEach(el => {
+        let initialClasses = [...el.classList];
+
+        let directTarget = el.getAttribute(':class');
+        let directObservable = null;
+        let individualClasses = [];
+        let refresh = () => {
+            el.classList = initialClasses;
+
+            if (directObservable)
+                el.classList.add(...directObservable.value);
+
+            for (const i in individualClasses) {
+                if ((individualClasses[i].inverted && !individualClasses[i].observable.value) || (!individualClasses[i].inverted && !!individualClasses[i].observable.value)) {
+                    el.classList.add(individualClasses[i].class);
+                }
+            }
+        };
+
+        if (directTarget) {
+            directObservable = getCorrectlyScopedObservable(viewmodel, el.getAttribute(':class'));
+            if (directObservable) {
+                directObservable.subscribe(newVal => {
+                    directObservable = newVal;
+                    refresh();
+                });
+            } else {
+                console.error(`found :class=${attribute.value} but no matching variable name found on given model tree`);
+            }
+        }
+
+        [...el.attributes].filter(att => att.name.startsWith(':class.')).forEach(att => {
+            let inverted = att.value.startsWith('!');
+            let target = inverted ? att.value.subscribe(1) : att.value;
+            let obs = getCorrectlyScopedObservable(viewmodel, target);
+            if (obs) {
+                individualClasses.push({
+                    class: att.name.substring(7),
+                    observable: obs,
+                    inverted: inverted
+                });
+                obs.subscribe(refresh);
+            } else {
+                console.error(`found class binding ${att.name}=${att.value} but no matching variable name found on given model tree`);
+            }
+        });
+
+        refresh();
+    });
+}
+
+function bindStyle(viewmodel, element) {
+    //just text?
+    //I'm just gonna throw this into the string category and call it a day
+    //element.querySelectorAll('[\\:style]').forEach(el => { });
 }
 
 function bindComponents(viewmodel, element) {
     [...element.querySelectorAll('[\\:component]')].filter(el => !el.hasAttribute(':list')).forEach(el => {
-        //
+        console.error('todo component bindings')
     });
 }
 
@@ -634,7 +796,7 @@ function bindLists(viewmodel, element) {
             let template = allComponents[el.getAttribute(':component')];
             let observable = getCorrectlyScopedObservable(viewmodel, attribute);
             if (observable) {
-                observable.subscribe(newVal => rebuildListBody(viewmodel, el, observable, template.templateElement.content, template.module, null));
+                observable.subscribe(newVal => rebuildListBody(viewmodel, el, newVal, template.templateElement.content, template.module, null));
                 rebuildListBody(viewmodel, el, observable, template.templateElement.content, template.module, null);
             } else {
                 console.error(`found :for=${attribute} but no matching variable name found on given model tree`);
@@ -646,7 +808,7 @@ function bindLists(viewmodel, element) {
             let listBindTarget = regexMatch[2].trim();
             let observable = getCorrectlyScopedObservable(viewmodel, listBindTarget);
             if (observable) {
-                observable.subscribe(newVal => rebuildListBody(viewmodel, el, observable, template.content, null, scope));
+                observable.subscribe(newVal => rebuildListBody(viewmodel, el, newVal, template.content, null, scope));
                 rebuildListBody(viewmodel, el, observable, template.content, null, scope);
             } else {
                 console.error(`found :for=${attribute} but no matching variable name found on given model tree`);
@@ -666,18 +828,32 @@ function rebuildListBody(parent, containerElement, observableArray, templateCont
 
             let clonedTemplate = document.importNode(templateContent, true);
             //this is a pretty bad compromise, cloned templates can have multiple elements and there's just not a good way of selecting them together for binding, it's quite annoying and may impose issues later
-            let newChild = document.createElement('span'); 
+            let newChild = document.createElement('span');
             newChild.appendChild(clonedTemplate);
             containerElement.appendChild(newChild);
 
             observable._viewmodel = { _element: newChild };
-            observable._viewmodel = mountInternal(module ?? {
+            //blank slug for inline components, override with actual component module bindings
+            let model = {
                 inputs: observable,
                 data: () => ({})
-            }, newChild, parent, scope);
+            }
+            if(module) {
+                debugger; //you left off here
+                model = buildModelSlugForComponent(observable, containerElement);
+            }
+            console.error('TODO if module exists, build up input and event objects correctly')
+
+            observable._viewmodel = mountInternal(model, newChild, parent, scope);
         } else {
             //old item, just add the existing bound element that was previously set up
             containerElement.appendChild(observable._viewmodel._element);
         }
     }
+    runPendingMounts();
+}
+
+function buildModelWithEntireInput(inputObject, containerElement, module) {
+    //for a component, could be a list of inputs via 
+
 }

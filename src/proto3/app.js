@@ -5,28 +5,59 @@ const model = {
         basicTextBinding: 'basic text binding',
         boundText: 'bound text',
         basicDisableCheckbox: false,
-        selectedOption: '',
         boundListText: 'idea,something,else,blah',
         redTextCheckboxClass: false,
         redTextCheckboxStyle: false,
-        addOptionInputText: 'new option',
-        styleObjectBinding: {},
-        classObjectBinding: {},
+        styleStringBinding: 'border: 1px solid black;',
+        classObjectBinding: ['orange'],
         radioSelectionText: '',
         radioSelectionText2: '',
         testTextArea: 'test area text',
         inlineListBindingData: [{ boundText: 'first item', boundArray: ['one', 'two', 'three'] }, { boundText: 'second item', boundArray: ['four', 'five'] }],
+        selectModelNoOptionsBinding: ['one'],
+        addOptionInputText: 'new option',
+        dynamicOptionsBasicList: ['item1', { name: 'item2', value: '2' }, { group: 'group name', options: ['item3', { name: 'item4', value: '4', disabled: true }] }, { group: 'bad group', options: ['bad stuff', 'more bad'] }],
+        selectedOption: '',
+        externalObjectComponentInputs: {},
+        exampleListDtoThingy: []
     }),
+    mounted() {
+        console.log('main app mount');
+        this.methods.refreshDtos();
+    },
     methods: {
         addOptionButtonPressed(ev) {
-            console.log('clicked', ev);
+            this.data.dynamicOptionsBasicList.push(this.data.addOptionInputText);
         },
         redStyleCheckboxChanged(ev) {
             if (ev.target.checked) {
-                this.data.styleObjectBinding['background-color'] = 'red';
+                this.data.styleStringBinding = 'border: 2px solid red;';
+                // this.data.styleObjectBinding['background-color'] = 'red';
             } else {
-                delete this.data.styleObjectBinding['background-color'];
+                this.data.styleStringBinding = '';
+                // delete this.data.styleObjectBinding['background-color'];
             }
+        },
+        checkChangedRedClass(ev) {
+            if (this.data.redTextCheckboxClass) {
+                this.data.classObjectBinding = ['red'];
+            } else {
+                this.data.classObjectBinding = [];
+            }
+        },
+        async refreshDtos(ev) {
+            this.data.exampleListDtoThingy = [];
+            setTimeout(() => {
+                this.data.exampleListDtoThingy = [{
+                    title: 'example title',
+                    description: 'a longer description field blah blah blah',
+                    tags: ['tag1', 'tag2']
+                }, {
+                    title: 'nyt article? ugh',
+                    description: 'it"s probably a bit biased, waddya know?',
+                    tags: ['not-centrist', 'ai-written']
+                }]
+            }, 1000);
         }
     }
 }
