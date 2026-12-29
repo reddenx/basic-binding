@@ -8,6 +8,12 @@ const supportedNumberBindings = ['cols', 'height', 'high', 'low', 'max', 'maxlen
 var _incrementableId = 0;
 function nextId() { return ++_incrementableId; }
 
+//issues
+// - if an observable is used under more than one template, like an item in multiple :for bindings, the last _viewmodel wins on building the list, maybe a template id system should be used...
+// - observable proxy has lots of issues with arrays, mainly the operators. a new system will need to be entirely adopted OR a simple implementation of the destructive methods need to unbox,action,repackage the data and proxy to mimick behavior without destroying things.
+//    destructive array methods:
+const destructiveArrayMethods = ['fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'];
+
 //goals this time around:
 // - x inline list templating
 // - x all input types (textarea, select, radio, etc.)
@@ -162,7 +168,7 @@ class Viewmodel {
             console.error('building viewmodel failed, data constructor did not return object', model.data);
             constructedData = {};
         }
-
+ 
         this._data = new ObservableProxy(constructedData);
         this._inputs = ensureObservable(model.inputs ?? {});
 
@@ -196,7 +202,7 @@ class Viewmodel {
         }
 
         for (const i in this._watch) {
-            let watchTarget = this._data._data[i] ?? this._data._inputs[i];
+            let watchTarget = this._data._data[i] ?? this._inputs._data[i];
             if (watchTarget) {
                 watchTarget.subscribe(() => this._watch[i].apply(self._methodContext));
             } else {
@@ -221,7 +227,7 @@ class Viewmodel {
     }
 }
 
-class ObservableProxy {
+export class ObservableProxy {
     constructor(value) {
         this._id = nextId();
         this._subscribers = [];
@@ -240,10 +246,19 @@ class ObservableProxy {
                     this._data[key] = ensureObservable(value[key]);
                 }
             }
-            this._proxy = new Proxy(value, {
+            this._proxy = new Proxy(this._data, {
                 get(target, prop, receiver) {
-                    if (self._data[prop])
-                        return self._data[prop]._proxy ?? self._data[prop].value ?? self._data[prop];
+                    console.debug('get', prop, self._data[prop])
+                    if (self._data[prop]) {
+                        let val = self._data[prop]._proxy ?? self._data[prop].value ?? self._data[prop]
+                        if(typeof(val) == 'function') {
+                            console.log('func get', prop, val);
+                            if(destructiveArrayMethods.includes(prop)) {
+                                console.error('todo destructive array operation')
+                            }
+                        }
+                        return val;
+                    }
                     else
                         return undefined;
                 },
@@ -796,6 +811,7 @@ function bindComponents(viewmodel, element) {
         let model = {
             inputs: {},
             data: template.module.default.data,
+            watch: template.module.default.watch ?? {},
             events: buildInputEvents(viewmodel, template.module, el),
             methods: template.module.default.methods,
             mounted: template.module.default.mounted,
@@ -813,7 +829,7 @@ function bindComponents(viewmodel, element) {
             model.inputs = ensureObservable(buildInputsFromAttributes(viewmodel, el, template.module));
         }
 
-        mountInternal(model, el);
+        mountInternal(model, newChild);
     });
 }
 
@@ -878,6 +894,7 @@ function rebuildListBody(parent, containerElement, observableArray, templateCont
                 model = {
                     inputs: ensureObservable(buildInputsFromObject(observable, module)),
                     data: module.default.data,
+                    watch: module.default.watch ?? {},
                     events: buildInputEvents(parent, module, containerElement),
                     methods: module.default.methods,
                     mounted: module.default.mounted
@@ -930,7 +947,7 @@ function buildInputEvents(parentViewmodel, module, containerElement) {
             if (sourceMethod) {
                 events[name] = sourceMethod;
             } else {
-                console.error(`found @${targetEventAttribute.name}=${targetEventAttribute.value} but target method could not be found on model tree`);
+                console.error(`found ${targetEventAttribute.name}=${targetEventAttribute.value} but target method could not be found on model tree`);
             }
         } else {
             events[name] = func;
