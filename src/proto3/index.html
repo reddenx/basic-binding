@@ -10,7 +10,9 @@
 <body>
     <div>
         <div>this is a basic binding</div>
-        <div :text="basicTextBinding"></div>
+        <div>
+            (<span :text="basicTextBindingWatchSize"></span>) <span :text="basicTextBinding"></span>
+        </div>
         <div :show="!basicTextBinding">type something</div>
         <div>
             <input type="text" :disabled="basicDisableCheckbox" :model="basicTextBinding"

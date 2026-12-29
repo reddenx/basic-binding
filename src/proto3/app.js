@@ -4,6 +4,7 @@ const model = {
     data: () => ({
         basicTextBinding: 'basic text binding',
         boundText: 'bound text',
+        basicTextBindingWatchSize: 'unset',
         basicDisableCheckbox: false,
         boundListText: 'idea,something,else,blah',
         redTextCheckboxClass: false,
@@ -23,6 +24,11 @@ const model = {
         externalComponentsInputDescription: 'individual text description sick of writing copy',
         exampleListDtoThingy: []
     }),
+    watch: {
+        basicTextBinding() {
+            this.data.basicTextBindingWatchSize = this.data.basicTextBinding.length;
+        },
+    },
     mounted() {
         console.log('main app mount');
         this.methods.refreshDtos();

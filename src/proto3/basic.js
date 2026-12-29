@@ -15,7 +15,7 @@ function nextId() { return ++_incrementableId; }
 // - x expand attribute bindings to all common attributes and their primitive type conversions (boolean, number, string)
 // - x class and style binding systems
 //     limitation: style is just plain text binding, I got bored of it
-// - watch() functionality for inputs/data of a viewmodel, fired AFTER changes occurred
+// - x watch() functionality for inputs/data of a viewmodel, fired AFTER changes occurred
 
 //x inline components - decided against this
 // - must consider local and parent scopes, this might be best represented as an array or some traversable structure to traverse when a local miss happens during binding
@@ -149,6 +149,7 @@ class Viewmodel {
         this._element = element;
         this._scope = scope;
         this._parent = parent;
+        this._watch = model.watch;
 
         //data constructor first, then turn into observables
         let constructedData = {};
@@ -191,6 +192,15 @@ class Viewmodel {
                 let defaultMethod = () => { };
                 this._events[eventKey] = defaultMethod;
                 this._methodContext.events[eventKey] = defaultMethod;
+            }
+        }
+
+        for (const i in this._watch) {
+            let watchTarget = this._data._data[i] ?? this._data._inputs[i];
+            if (watchTarget) {
+                watchTarget.subscribe(() => this._watch[i].apply(self._methodContext));
+            } else {
+                console.error('viewmodel defined a watch target but that target could not be found on defined inputs or data');
             }
         }
 
