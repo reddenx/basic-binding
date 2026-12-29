@@ -43,7 +43,14 @@
     <hr />
     <div>
         <div>an external component object binding</div>
-        <div :component="components/externalObjectComponent" :inputs="externalObjectComponentInputs"></div>
+        <div :component="components/externalObjectComponent" :inputs="externalObjectComponentInputs"
+            @notify="handleSubcomponentNotify"></div>
+    </div>
+    <hr />
+    <div>
+        <div>an external component individual bindings</div>
+        <div :component="components/externalObjectComponent" :title="externalComponentsInputTitle"
+            :description="externalComponentsInputDescription" @notify="handleSubcomponentNotify"></div>
     </div>
     <hr />
     <div>
@@ -74,9 +81,6 @@
             <option>SHOULDNT SEE</option>
         </select>
         <div :text="selectedOption"></div>
-
-        TODO the odd input type bindings (select, textarea, radio, checkbox)
-
     </div>
     <hr />
     <div>
@@ -104,7 +108,8 @@
     <hr />
     <div>
         <div>dto list example component thingy</div>
-        <div :for="exampleListDtoThingy" :component="components/exampleArticleDtoComponent"></div>
+        <div :for="exampleListDtoThingy" :component="components/exampleArticleDtoComponent"
+            @deleted="handleDeleteEvent"></div>
     </div>
 </body>
 

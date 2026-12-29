@@ -18,7 +18,9 @@ const model = {
         addOptionInputText: 'new option',
         dynamicOptionsBasicList: ['item1', { name: 'item2', value: '2' }, { group: 'group name', options: ['item3', { name: 'item4', value: '4', disabled: true }] }, { group: 'bad group', options: ['bad stuff', 'more bad'] }],
         selectedOption: '',
-        externalObjectComponentInputs: {},
+        externalObjectComponentInputs: { title: 'an example title here for a component', description: 'some description text yay' },
+        externalComponentsInputTitle: 'another example but individual for title here',
+        externalComponentsInputDescription: 'individual text description sick of writing copy',
         exampleListDtoThingy: []
     }),
     mounted() {
@@ -58,6 +60,13 @@ const model = {
                     tags: ['not-centrist', 'ai-written']
                 }]
             }, 1000);
+        },
+        handleDeleteEvent(ev) {
+            console.log('delete wired up correctly', ev, this);
+        },
+        handleSubcomponentNotify(text) {
+            this.data.externalObjectComponentInputs.title = text;
+            this.data.externalComponentsInputTitle = text;
         }
     }
 }

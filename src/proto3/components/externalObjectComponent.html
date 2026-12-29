@@ -1,3 +1,9 @@
 <div>
-    TODO: external object component internals
+    <div :text="title"></div>
+    <div :text="description"></div>
+    <div>
+        <input type="text" :model="boundText" />
+        <button @click="notifyParentOfText">notify</button>
+    </div>
+    <div :text="boundText"></div>
 </div>

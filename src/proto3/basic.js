@@ -362,8 +362,8 @@ function mountInternal(model, element, parent, scope) {
 function runPendingMounts() {
     let pendingMounts = globalMountsToRun.filter(vm => !vm._hasMounted);
     do {
-        pendingMounts.forEach(vm => { 
-            vm.mounted() 
+        pendingMounts.forEach(vm => {
+            vm.mounted()
         });
     } while ((pendingMounts = globalMountsToRun.filter(vm => !vm._hasMounted)).length > 1);
 }
@@ -776,8 +776,34 @@ function bindStyle(viewmodel, element) {
 }
 
 function bindComponents(viewmodel, element) {
-    [...element.querySelectorAll('[\\:component]')].filter(el => !el.hasAttribute(':list')).forEach(el => {
-        console.error('todo component bindings')
+    [...element.querySelectorAll('[\\:component]')].filter(el => !el.hasAttribute(':for')).forEach(el => {
+        let template = allComponents[el.getAttribute(':component')];
+        let clonedTemplate = document.importNode(template.templateElement.content, true);
+        el.innerHTML = '';
+        el.appendChild(clonedTemplate);
+        let newChild = el.lastElementChild;
+
+        let model = {
+            inputs: {},
+            data: template.module.default.data,
+            events: buildInputEvents(viewmodel, template.module, el),
+            methods: template.module.default.methods,
+            mounted: template.module.default.mounted,
+        };
+
+        let inputsAttribute = el.getAttribute(':inputs');
+        if (inputsAttribute) {
+            let observable = getCorrectlyScopedObservable(viewmodel, inputsAttribute);
+            if (observable) {
+                model.inputs = ensureObservable(buildInputsFromObject(observable, template.module));
+            } else {
+                console.error(`found input binding :inputs=${inputsAttribute} but no matching variable name found on given model tree`);
+            }
+        } else {
+            model.inputs = ensureObservable(buildInputsFromAttributes(viewmodel, el, template.module));
+        }
+
+        mountInternal(model, el);
     });
 }
 
@@ -838,11 +864,15 @@ function rebuildListBody(parent, containerElement, observableArray, templateCont
                 inputs: observable,
                 data: () => ({})
             }
-            if(module) {
-                debugger; //you left off here
-                model = buildModelSlugForComponent(observable, containerElement);
+            if (module) {
+                model = {
+                    inputs: ensureObservable(buildInputsFromObject(observable, module)),
+                    data: module.default.data,
+                    events: buildInputEvents(parent, module, containerElement),
+                    methods: module.default.methods,
+                    mounted: module.default.mounted
+                };
             }
-            console.error('TODO if module exists, build up input and event objects correctly')
 
             observable._viewmodel = mountInternal(model, newChild, parent, scope);
         } else {
@@ -853,7 +883,48 @@ function rebuildListBody(parent, containerElement, observableArray, templateCont
     runPendingMounts();
 }
 
-function buildModelWithEntireInput(inputObject, containerElement, module) {
-    //for a component, could be a list of inputs via 
+const ignoredBindingsForInputAttributeBindings = [':component', ':for'];
+function buildInputsFromAttributes(parentViewmodel, containerElement, module) {
+    let inputs = {};
+    let attributeDefinedInputs = [...containerElement.attributes].filter(att => att.name.startsWith(':') && !ignoredBindingsForInputAttributeBindings.includes(att.name.toLowerCase()));
+    for (const moduleDefinedInput in module.default.inputs) {
+        let foundBinding = attributeDefinedInputs.find(i => i.name.substring(1).toUpperCase() == moduleDefinedInput.toUpperCase());
+        if (foundBinding) {
+            let observable = getCorrectlyScopedObservable(parentViewmodel, foundBinding.value);
+            if (observable) {
+                inputs[moduleDefinedInput] = observable;
+            } else {
+                console.error(`found input binding :${att.name}=${att.value} but no matching variable name found on given model tree`);
+            }
+        } else {
+            inputs[moduleDefinedInput] = module.default.inputs[moduleDefinedInput];
+        }
+    }
+    return inputs;
+}
 
+function buildInputsFromObject(boundObject, module) {
+    let inputs = {};
+    for (const i in module.default.inputs) {
+        inputs[i] = boundObject._data[i] ?? module.default.inputs[i];
+    }
+    return inputs;
+}
+
+function buildInputEvents(parentViewmodel, module, containerElement) {
+    let events = {};
+    Object.entries(module.default.events ?? {}).forEach(([name, func]) => {
+        let targetEventAttribute = [...containerElement.attributes].find(att => att.name.toUpperCase() == `@${name.toUpperCase()}`);
+        if (targetEventAttribute) {
+            let sourceMethod = getCorrectlyScopedMethod(parentViewmodel, targetEventAttribute.value);
+            if (sourceMethod) {
+                events[name] = sourceMethod;
+            } else {
+                console.error(`found @${targetEventAttribute.name}=${targetEventAttribute.value} but target method could not be found on model tree`);
+            }
+        } else {
+            events[name] = func;
+        }
+    });
+    return events;
 }
