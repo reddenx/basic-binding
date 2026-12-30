@@ -9,9 +9,10 @@ var _incrementableId = 0;
 function nextId() { return ++_incrementableId; }
 
 //issues
-// - if an observable is used under more than one template, like an item in multiple :for bindings, the last _viewmodel wins on building the list, maybe a template id system should be used...
-// - observable proxy has lots of issues with arrays, mainly the operators. a new system will need to be entirely adopted OR a simple implementation of the destructive methods need to unbox,action,repackage the data and proxy to mimick behavior without destroying things.
+// - x if an observable is used under more than one template, like an item in multiple :for bindings, the last _viewmodel wins on building the list, maybe a template id system should be used...
+// - x observable proxy has lots of issues with arrays, mainly the operators. a new system will need to be entirely adopted OR a simple implementation of the destructive methods need to unbox,action,repackage the data and proxy to mimick behavior without destroying things.
 //    destructive array methods:
+//    went with unboxing/reboxing in the ensureobservable
 const destructiveArrayMethods = ['fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'];
 
 //goals this time around:
@@ -142,7 +143,7 @@ async function loadComponentRecurse(name) {
 /**
  * this class takes a model and element, builds up it's internal structure, constructs the data, and generates proxies around all data and methods, redirecting all method context to a similar proxies structure as the input model
  */
-class Viewmodel {
+export class Viewmodel {
     constructor(model, element, parent, scope) {
         this._id = nextId();
         this._data = {};
@@ -301,7 +302,7 @@ export class ObservableProxy {
                                     //     })
                                     //     break;
                                     default:
-                                        console.error('todo destructive array operation not yet supported', prop)
+                                        console.debug('todo destructive array operation not yet supported', prop)
                                         // return undefined;
                                         break;
                                 }
@@ -452,7 +453,7 @@ function ensureObservable(item) {
         //prevents proxies from being repackaged in new observables... UGH
         return item.__data;
     } else {
-        console.log('surrounding in proxy', item);
+        console.debug('surrounding in proxy', item);
         return new ObservableProxy(item);
     }
 }
@@ -903,13 +904,14 @@ function bindLists(viewmodel, element) {
         //determine inline or component based
         let attribute = el.getAttribute(':for')
         let regexMatch = attribute.match(/([\w\d]+)\s+in\s+(.+)/);
+        let listInstanceId = nextId();
         if (el.hasAttribute(':component')) {
             //component based
             let template = allComponents[el.getAttribute(':component')];
             let observable = getCorrectlyScopedObservable(viewmodel, attribute);
             if (observable) {
-                observable.subscribe(newVal => rebuildListBody(viewmodel, el, newVal, template.templateElement.content, template.module, null));
-                rebuildListBody(viewmodel, el, observable, template.templateElement.content, template.module, null);
+                observable.subscribe(newVal => rebuildListBody(viewmodel, el, newVal, template.templateElement.content, template.module, null, listInstanceId));
+                rebuildListBody(viewmodel, el, observable, template.templateElement.content, template.module, null, listInstanceId);
             } else {
                 console.error(`found :for=${attribute} but no matching variable name found on given model tree`);
             }
@@ -920,8 +922,8 @@ function bindLists(viewmodel, element) {
             let listBindTarget = regexMatch[2].trim();
             let observable = getCorrectlyScopedObservable(viewmodel, listBindTarget);
             if (observable) {
-                observable.subscribe(newVal => rebuildListBody(viewmodel, el, newVal, template.content, null, scope));
-                rebuildListBody(viewmodel, el, observable, template.content, null, scope);
+                observable.subscribe(newVal => rebuildListBody(viewmodel, el, newVal, template.content, null, scope, listInstanceId));
+                rebuildListBody(viewmodel, el, observable, template.content, null, scope, listInstanceId);
             } else {
                 console.error(`found :for=${attribute} but no matching variable name found on given model tree`);
             }
@@ -931,11 +933,12 @@ function bindLists(viewmodel, element) {
     });
 }
 
-function rebuildListBody(parent, containerElement, observableArray, templateContent, module, scope) {
+function rebuildListBody(parent, containerElement, observableArray, templateContent, module, scope, listInstanceId) {
     containerElement.innerHTML = '';
     for (const key in observableArray._data) {
         let observable = observableArray._data[key];
-        if (!observable._viewmodel) {
+
+        if (!observable._viewmodels || !observable._viewmodels[listInstanceId]) {
             //new item, make viewmodel and bind to template
 
             let clonedTemplate = document.importNode(templateContent, true);
@@ -944,7 +947,8 @@ function rebuildListBody(parent, containerElement, observableArray, templateCont
             newChild.appendChild(clonedTemplate);
             containerElement.appendChild(newChild);
 
-            observable._viewmodel = { _element: newChild };
+            observable._viewmodels = {};
+            observable._viewmodels[listInstanceId] = { _element: newChild };
             //blank slug for inline components, override with actual component module bindings
             let model = {
                 inputs: observable,
@@ -961,10 +965,10 @@ function rebuildListBody(parent, containerElement, observableArray, templateCont
                 };
             }
 
-            observable._viewmodel = mountInternal(model, newChild, parent, scope);
+            observable._viewmodels[listInstanceId] = mountInternal(model, newChild, parent, scope);
         } else {
             //old item, just add the existing bound element that was previously set up
-            containerElement.appendChild(observable._viewmodel._element);
+            containerElement.appendChild(observable._viewmodels[listInstanceId]._element);
         }
     }
     runPendingMounts();
