@@ -168,7 +168,7 @@ class Viewmodel {
             console.error('building viewmodel failed, data constructor did not return object', model.data);
             constructedData = {};
         }
- 
+
         this._data = new ObservableProxy(constructedData);
         this._inputs = ensureObservable(model.inputs ?? {});
 
@@ -231,6 +231,7 @@ export class ObservableProxy {
     constructor(value) {
         this._id = nextId();
         this._subscribers = [];
+        this._muted = false; //used to suppress subscriptions while certain actions take place
 
         this.rebuildDataAndProxy(value);
     }
@@ -248,13 +249,62 @@ export class ObservableProxy {
             }
             this._proxy = new Proxy(this._data, {
                 get(target, prop, receiver) {
+                    if (prop == '__isProxy') {
+                        return true;
+                    } else if (prop == '__data') {
+                        return self;
+                    }
                     console.debug('get', prop, self._data[prop])
                     if (self._data[prop]) {
                         let val = self._data[prop]._proxy ?? self._data[prop].value ?? self._data[prop]
-                        if(typeof(val) == 'function') {
-                            console.log('func get', prop, val);
-                            if(destructiveArrayMethods.includes(prop)) {
-                                console.error('todo destructive array operation')
+                        if (typeof (val) == 'function') {
+                            console.debug('func get', prop, val);
+                            if (destructiveArrayMethods.includes(prop)) {
+                                switch (prop) {
+                                    case 'splice':
+                                        return new Proxy(val, {
+                                            apply(target2, thisArg, argArray) {
+                                                if (argArray.length <= 2) {
+                                                    self._muted = true;
+                                                    let removed = self._data.splice.apply(self._data, argArray);
+                                                    let ret = removed.map(r => r._proxy ?? r._data);
+                                                    self._muted = false;
+                                                    self.updated();
+                                                    return ret;
+                                                } else {
+                                                    console.error('todo support splice with item insert')
+                                                }
+                                            }
+                                        });
+                                        break;
+                                    // case 'push':
+                                    //     return new Proxy(val, {
+                                    //         apply(target2, thisArg, argArray) {
+                                    //             self._muted = true;
+                                    //             let unboxed = argArray.map(i => i.__isProxy ? i.__data : ensureObservable(i));
+                                    //             let ret = self._data.push.apply(self._data, unboxed);
+                                    //             target2.apply(thisArg, argArray);
+                                    //             self._muted = false;
+                                    //             self.updated();
+                                    //         }
+                                    //     });
+                                    //     break;
+                                    // case 'pop':
+                                    //     return new Proxy(val, {
+                                    //         apply(target2, thisArg, argArray) {
+                                    //             self._muted = true;
+                                    //             let ret = target2.apply(thisArg, argArray);
+                                    //             self._muted = false;
+                                    //             self.updated();
+                                    //             return ret;
+                                    //         }
+                                    //     })
+                                    //     break;
+                                    default:
+                                        console.error('todo destructive array operation not yet supported', prop)
+                                        // return undefined;
+                                        break;
+                                }
                             }
                         }
                         return val;
@@ -343,7 +393,8 @@ export class ObservableProxy {
     //     this._subscribers.forEach(s => s('removed', this));
     // }
     updated() {
-        this._subscribers.forEach(s => s(this));
+        if (!this._muted)
+            this._subscribers.forEach(s => s(this));
     }
 
     subscribe(subscriber) {
@@ -394,7 +445,16 @@ function runPendingMounts() {
 }
 
 function ensureObservable(item) {
-    return item instanceof ObservableProxy ? item : new ObservableProxy(item);
+    // return item instanceof ObservableProxy ? item : new ObservableProxy(item);
+    if (item instanceof ObservableProxy) {
+        return item;
+    } else if (item.__isProxy) {
+        //prevents proxies from being repackaged in new observables... UGH
+        return item.__data;
+    } else {
+        console.log('surrounding in proxy', item);
+        return new ObservableProxy(item);
+    }
 }
 
 function getCorrectlyScopedObservable(viewmodel, target) {
