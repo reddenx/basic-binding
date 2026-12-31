@@ -253,56 +253,17 @@ export class ObservableProxy {
                     // console.debug('get', prop, self._data[prop])
                     if (self._data[prop]) {
                         let val = self._data[prop]._proxy ?? self._data[prop].value ?? self._data[prop]
-                        if (typeof (val) == 'function') {
-                            // console.debug('func get', prop, val);
-                            if (destructiveArrayMethods.includes(prop)) {
-                                switch (prop) {
-                                    case 'splice':
-                                        val = new Proxy(val, {
-                                            apply(target2, thisArg, argArray) {
-                                                if (argArray.length <= 2) {
-                                                    self._muted = true;
-                                                    let removed = self._data.splice.apply(self._data, argArray);
-                                                    let ret = removed.map(r => r._proxy ?? r._data);
-                                                    self._muted = false;
-                                                    self.updated();
-                                                    return ret;
-                                                } else {
-                                                    console.error('todo support splice with item insert')
-                                                }
-                                            }
-                                        });
-                                        break;
-                                    // TODO finish implementing mutation array methods
-                                    // case 'push':
-                                    //     return new Proxy(val, {
-                                    //         apply(target2, thisArg, argArray) {
-                                    //             self._muted = true;
-                                    //             let unboxed = argArray.map(i => i.__isProxy ? i.__data : ensureObservable(i));
-                                    //             let ret = self._data.push.apply(self._data, unboxed);
-                                    //             target2.apply(thisArg, argArray);
-                                    //             self._muted = false;
-                                    //             self.updated();
-                                    //         }
-                                    //     });
-                                    //     break;
-                                    // case 'pop':
-                                    //     return new Proxy(val, {
-                                    //         apply(target2, thisArg, argArray) {
-                                    //             self._muted = true;
-                                    //             let ret = target2.apply(thisArg, argArray);
-                                    //             self._muted = false;
-                                    //             self.updated();
-                                    //             return ret;
-                                    //         }
-                                    //     })
-                                    //     break;
-                                    default:
-                                        console.debug('todo destructive array operation not yet fully supported', prop)
-                                        // return undefined;
-                                        break;
+                        if (Array.isArray(self._data) && typeof (val) == 'function' && destructiveArrayMethods.includes(prop)) {
+                            //if it's a destructive array method, intercept and mute, the default implementation fires a TON of set operations on the array object causing unnecessary re-renders
+                            val = new Proxy(val, {
+                                apply(target2, thisArg, argArray) {
+                                    self._muted = true;
+                                    let ret = target2.apply(thisArg, argArray);
+                                    self._muted = false;
+                                    self.updated();
+                                    return ret;
                                 }
-                            }
+                            });
                         }
                         return val;
                     }
@@ -372,8 +333,10 @@ export class ObservableProxy {
     }
 
     updated() {
-        if (!this._muted)
+        if (!this._muted) {
             this._subscribers.forEach(s => s(this));
+            // console.debug('update fired', this._id);
+        }
     }
 
     subscribe(subscriber) {
