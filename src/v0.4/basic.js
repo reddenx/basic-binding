@@ -27,6 +27,7 @@ export default async function mount(model, element) {
     viewmodel.mounted(); //run parent most mount first, then all pending mounts
     runPendingMounts();
 
+    element.hidden = false; //flash prevention on target body
     return viewmodel;
 }
 
@@ -57,14 +58,11 @@ async function loadComponentsRecusively(element) {
  */
 function extractInlineTemplates(element) {
 
-    //TODO this really basic method has a side effect of creating extra template definitions and is just not great practice
-    //  the iteration on the first queryselector will iterate over already removed subtemplates
-    // - suggested change: turn do/while with queryselector that finds first one, which recurses, preventing reiteration on parent element
-
     if (element.tagName.toUpperCase() == 'TEMPLATE')
         element = element.content;
 
-    [...element.querySelectorAll('[\\:for]')].filter(e => !e.hasAttribute('[\\:component]') && !e.hasAttribute('[\\:template-id]')).forEach(el => {
+    let el = null;
+    while (el = element.querySelector('*:not([\\:template-id])[\\:for]')) {
         let id = nextId()
         el.setAttribute(':template-id', id);
         let html = el.innerHTML;
@@ -72,8 +70,7 @@ function extractInlineTemplates(element) {
         inlineComponents[id] = document.createElement('template');
         inlineComponents[id].innerHTML = html;
         extractInlineTemplates(inlineComponents[id]);
-    });
-
+    }
 }
 
 /**
