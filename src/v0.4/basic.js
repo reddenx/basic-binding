@@ -250,15 +250,15 @@ export class ObservableProxy {
                     } else if (prop == '__data') {
                         return self;
                     }
-                    console.debug('get', prop, self._data[prop])
+                    // console.debug('get', prop, self._data[prop])
                     if (self._data[prop]) {
                         let val = self._data[prop]._proxy ?? self._data[prop].value ?? self._data[prop]
                         if (typeof (val) == 'function') {
-                            console.debug('func get', prop, val);
+                            // console.debug('func get', prop, val);
                             if (destructiveArrayMethods.includes(prop)) {
                                 switch (prop) {
                                     case 'splice':
-                                        return new Proxy(val, {
+                                        val = new Proxy(val, {
                                             apply(target2, thisArg, argArray) {
                                                 if (argArray.length <= 2) {
                                                     self._muted = true;
@@ -310,7 +310,7 @@ export class ObservableProxy {
                         return undefined;
                 },
                 set(target, prop, newVal) {
-                    console.debug('set', prop, self._data[prop], newVal)
+                    // console.debug('set', prop, self._data[prop], newVal)
                     if (self._data[prop]) {
                         if (self._data[prop]._proxy) {
                             if (typeof (newVal) == 'object') {
@@ -328,7 +328,7 @@ export class ObservableProxy {
                                 }
                                 return true;
                             } else {
-                                // console.log('converted observed to primitive');
+                                // console.debug('converted observed to primitive');
                                 delete self._data[prop]._proxy;
                                 self._data[prop].value = newVal;
                                 self.updated();
@@ -336,7 +336,7 @@ export class ObservableProxy {
                             }
                         } else {
                             if (typeof (newVal) == 'object') {
-                                // console.log('converted primitive to observable object');
+                                // console.debug('converted primitive to observable object');
                                 self._data[prop] = ensureObservable(newVal);
                                 self.updated();
                                 return true;
@@ -446,7 +446,7 @@ function ensureObservable(item) {
         //prevents proxies from being repackaged in new observables... UGH
         return item.__data;
     } else {
-        console.debug('surrounding in proxy', item);
+        // console.debug('surrounding in proxy', item);
         return new ObservableProxy(item);
     }
 }
@@ -486,10 +486,10 @@ function getCorrectlyScopedObservable(viewmodel, target) {
  * @returns 
  */
 function getCorrectlyScopedMethod(viewmodel, target) {
-    if (viewmodel.scope) {
-        if (target.startsWith(viewmodel.scope + '.')) {
+    if (viewmodel._scope) {
+        if (target.startsWith(viewmodel._scope + '.')) {
             //check locally cause we found scope prefix
-            let realVariableName = target.substring(viewmodel.scope.length + 1);
+            let realVariableName = target.substring(viewmodel._scope.length + 1);
             return viewmodel._methods[realVariableName];
         } else {
             //check parent scope cause no scoping prefix was found
@@ -680,7 +680,11 @@ function bindActions(viewmodel, element) {
 
             let action = getCorrectlyScopedMethod(viewmodel, attribute.value);
             if (action) {
-                el.addEventListener(eventName, action);
+                //for inline templates, add second parameter to pass input as second event parameter
+                if (viewmodel._scope)
+                    el.addEventListener(eventName, (ev) => action.apply(this, [ev, viewmodel._inputs._proxy ?? viewmodel._inputs._data]));
+                else
+                    el.addEventListener(eventName, action);
             } else {
                 console.error(`found @${eventName}=${attribute.value} but no matching method name found on given model`);
             }

@@ -22,7 +22,8 @@ const model = {
         externalObjectComponentInputs: { title: 'an example title here for a component', description: 'some description text yay' },
         externalComponentsInputTitle: 'another example but individual for title here',
         externalComponentsInputDescription: 'individual text description sick of writing copy',
-        exampleListDtoThingy: []
+        exampleListDtoThingy: [],
+        primitiveList: [{val: 'one', id:1}, {val: 'two', id:2}, {val:'three', id:3}],
     }),
     watch: {
         basicTextBinding() {
@@ -34,6 +35,9 @@ const model = {
         this.methods.refreshDtos();
     },
     methods: {
+        handlePrimButton(ev, arg) {
+            console.log('prim button', ev, arg.id);
+        },
         addOptionButtonPressed(ev) {
             this.data.dynamicOptionsBasicList.push(this.data.addOptionInputText);
         },

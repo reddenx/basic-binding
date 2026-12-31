@@ -113,6 +113,15 @@
         <div :for="exampleListDtoThingy" :component="components/exampleArticleDtoComponent"
             @deleted="handleDeleteEvent"></div>
     </div>
+    <hr />
+    <div>
+        <div :for="prim in primitiveList">
+            <div>
+                <span :text="prim.val"></span>
+                <button type="button" @click="handlePrimButton">click</button>
+            </div>
+        </div>
+    </div>
 </body>
 
 <style>

@@ -7,42 +7,14 @@ const supportedStringBindings = ['alt', 'href', 'id', 'method', 'muted', 'patter
 const supportedNumberBindings = ['cols', 'height', 'high', 'low', 'max', 'maxlength', 'minlength', 'min', 'optimum', 'rows', 'rowspan', 'size', 'span', 'start', 'step', 'tabindex', 'width'];
 var _incrementableId = 0;
 function nextId() { return ++_incrementableId; }
-
-//issues
-// - x if an observable is used under more than one template, like an item in multiple :for bindings, the last _viewmodel wins on building the list, maybe a template id system should be used...
-// - x observable proxy has lots of issues with arrays, mainly the operators. a new system will need to be entirely adopted OR a simple implementation of the destructive methods need to unbox,action,repackage the data and proxy to mimick behavior without destroying things.
-//    destructive array methods:
-//    went with unboxing/reboxing in the ensureobservable
 const destructiveArrayMethods = ['fill', 'pop', 'push', 'reverse', 'shift', 'sort', 'splice', 'unshift'];
 
-//goals this time around:
-// - x inline list templating
-// - x all input types (textarea, select, radio, etc.)
-//     limitation: select option trees aren't live bound and only change on main object replacement (solvable)
-// - x expand attribute bindings to all common attributes and their primitive type conversions (boolean, number, string)
-// - x class and style binding systems
-//     limitation: style is just plain text binding, I got bored of it
-// - x watch() functionality for inputs/data of a viewmodel, fired AFTER changes occurred
-
-//x inline components - decided against this
-// - must consider local and parent scopes, this might be best represented as an array or some traversable structure to traverse when a local miss happens during binding
-// - this could be represented as a ._parent on a generated binding viewmodel/template
-// - could also allow scoping correctly with a named scope variable like 'listItem in listVariable' and while binding anything listItem. is local and everything else is parent scoped
-
-//x select has several options (no pun intended):
-// :model="varname" would receive an option on selection change
-// 1. :options data format: [{name: 'name', value: 'value'}]
-// 2. :options data format for groups: [{group: {name: 'group name', options: [{name: 'name', value: 'value'}]}}]
-// 3. :options ['value1', 'value2', 'value3'] where name and value are the same and we don't care much, the selected bind would still be constructed to {name: 'value1', value: 'value1'} for consistency
-// disable attribute should be supported on options and groups
-// <select :model="variablename" :options="optionsData" />
-// if multiple selection enabled, selected data bind will be array of name/value values
-
-//x radio inputs are goofy, but doable, something like
-// <input type="radio" :model="varname" name="group1" value="valuehere"/>
-// <input type="radio" :model="varname" name="group1" value="anotherValue"/>
-// there's not a lot of other options for binding without getting weird with generating labels and getting complicated and handholdy, let's just leave it as self-defining
-
+/**
+ * entry point for basics, downloads component templates, creates observables from all data, generates internal viewmodels and binds them to the dom
+ * @param {Object} model user defined model to be bound to the dom
+ * @param {HTMLElement} element 
+ * @returns {Viewmodel} the generated and bound viewmodel
+ */
 export default async function mount(model, element) {
     if (!element) {
         element = document.body;
@@ -52,14 +24,17 @@ export default async function mount(model, element) {
 
     let viewmodel = await mountInternal(model, element);
 
-    //fire this models's mounted method - this will recurse the the data structure and fire mounted on all attached viewmodels as well
-    viewmodel.mounted();
-
+    viewmodel.mounted(); //run parent most mount first, then all pending mounts
     runPendingMounts();
 
+    element.hidden = false; //flash prevention on target body
     return viewmodel;
 }
 
+/**
+ * downloads external components and recurses for subtemplates to download, extracts and defines inline components
+ * @param {HTMLElement} element target element
+ */
 async function loadComponentsRecusively(element) {
     element.querySelectorAll('[\\:component]').forEach(c => {
         if (!allComponents[c.attributes.getNamedItem(':component').value])
@@ -77,15 +52,17 @@ async function loadComponentsRecusively(element) {
     }
 }
 
+/**
+ * extracts inline templates
+ * @param {HTMLElement} element target element
+ */
 function extractInlineTemplates(element) {
-
-    //TODO this really basic method has a side effect of creating extra template definitions and is just not great practice
-    //  the iteration on the first queryselector will iterate over already removed subtemplates
 
     if (element.tagName.toUpperCase() == 'TEMPLATE')
         element = element.content;
 
-    [...element.querySelectorAll('[\\:for]')].filter(e => !e.hasAttribute('[\\:component]') && !e.hasAttribute('[\\:template-id]')).forEach(el => {
+    let el = null;
+    while (el = element.querySelector('*:not([\\:template-id])[\\:for]')) {
         let id = nextId()
         el.setAttribute(':template-id', id);
         let html = el.innerHTML;
@@ -93,10 +70,13 @@ function extractInlineTemplates(element) {
         inlineComponents[id] = document.createElement('template');
         inlineComponents[id].innerHTML = html;
         extractInlineTemplates(inlineComponents[id]);
-    });
-
+    }
 }
 
+/**
+ * downloads and places templates into global template definitions
+ * @param {String} name template name
+ */
 async function loadComponentRecurse(name) {
     //check if it's already been loaded and return early
     let component = allComponents[name];
@@ -144,6 +124,13 @@ async function loadComponentRecurse(name) {
  * this class takes a model and element, builds up it's internal structure, constructs the data, and generates proxies around all data and methods, redirecting all method context to a similar proxies structure as the input model
  */
 export class Viewmodel {
+    /**
+     * 
+     * @param {Object} model user defined or generated model to be bound into the targeted elmenet
+     * @param {HTMLElement} element target element
+     * @param {Viewmodel} parent if this is an inline list template, this is the parent of the list allowing parent scoped variable binding
+     * @param {String} scope if this is an inline list template, this is the name of the scoped variable for referencing local values
+     */
     constructor(model, element, parent, scope) {
         this._id = nextId();
         this._data = {};
@@ -214,12 +201,11 @@ export class Viewmodel {
         globalMountsToRun.push(this);
     }
 
+    /**
+     * runs user defined mounted action, swapping execution context for the internal context
+     */
     mounted() {
-        //call own mounted method first?
-        //traverse sub viewmodels and fire their mounted() methods if the _hasMounted is false
-        //  this may require either repeated recursive depth seeking OR some sort of flattened loop... either way, the whole tree gets re-evaulated after each mount run unfortunately
-
-        //it may be a good idea in the future to provide an unmount functionality, though it's not recommended practice for such sub-model autonomy within the bound datastructure... maybe I should just leave it an antipattern and move on.
+        //TODO it may be a good idea in the future to provide an unmount functionality, though it's not recommended practice for such sub-model autonomy within the bound datastructure... maybe I should just leave it an antipattern and move on.
 
         if (!this._hasMounted) {
             this._hasMounted = true;
@@ -228,6 +214,11 @@ export class Viewmodel {
     }
 }
 
+/**
+ * Backbone of this library, allow for pub/sub of any object
+ * value sets fire update method
+ * has an internal proxy to itself to re-represent itself as the given object
+ */
 export class ObservableProxy {
     constructor(value) {
         this._id = nextId();
@@ -237,6 +228,10 @@ export class ObservableProxy {
         this.rebuildDataAndProxy(value);
     }
 
+    /**
+     * this method takes any value and sets up the observable value OR turns it into a proxy of itself if it's a complex object or array
+     * @param {*} value the input value
+     */
     rebuildDataAndProxy(value) {
         let self = this;
         if (typeof (value) == 'object') {
@@ -255,15 +250,15 @@ export class ObservableProxy {
                     } else if (prop == '__data') {
                         return self;
                     }
-                    console.debug('get', prop, self._data[prop])
+                    // console.debug('get', prop, self._data[prop])
                     if (self._data[prop]) {
                         let val = self._data[prop]._proxy ?? self._data[prop].value ?? self._data[prop]
                         if (typeof (val) == 'function') {
-                            console.debug('func get', prop, val);
+                            // console.debug('func get', prop, val);
                             if (destructiveArrayMethods.includes(prop)) {
                                 switch (prop) {
                                     case 'splice':
-                                        return new Proxy(val, {
+                                        val = new Proxy(val, {
                                             apply(target2, thisArg, argArray) {
                                                 if (argArray.length <= 2) {
                                                     self._muted = true;
@@ -278,6 +273,7 @@ export class ObservableProxy {
                                             }
                                         });
                                         break;
+                                    // TODO finish implementing mutation array methods
                                     // case 'push':
                                     //     return new Proxy(val, {
                                     //         apply(target2, thisArg, argArray) {
@@ -302,7 +298,7 @@ export class ObservableProxy {
                                     //     })
                                     //     break;
                                     default:
-                                        console.debug('todo destructive array operation not yet supported', prop)
+                                        console.debug('todo destructive array operation not yet fully supported', prop)
                                         // return undefined;
                                         break;
                                 }
@@ -314,7 +310,7 @@ export class ObservableProxy {
                         return undefined;
                 },
                 set(target, prop, newVal) {
-                    console.debug('set', prop, self._data[prop], newVal)
+                    // console.debug('set', prop, self._data[prop], newVal)
                     if (self._data[prop]) {
                         if (self._data[prop]._proxy) {
                             if (typeof (newVal) == 'object') {
@@ -332,7 +328,7 @@ export class ObservableProxy {
                                 }
                                 return true;
                             } else {
-                                // console.log('converted observed to primitive');
+                                // console.debug('converted observed to primitive');
                                 delete self._data[prop]._proxy;
                                 self._data[prop].value = newVal;
                                 self.updated();
@@ -340,7 +336,7 @@ export class ObservableProxy {
                             }
                         } else {
                             if (typeof (newVal) == 'object') {
-                                // console.log('converted primitive to observable object');
+                                // console.debug('converted primitive to observable object');
                                 self._data[prop] = ensureObservable(newVal);
                                 self.updated();
                                 return true;
@@ -375,24 +371,6 @@ export class ObservableProxy {
         }
     }
 
-    //these may be added in the future to make list element rebuilding more efficient
-    //but the current solution is... workable
-
-    // //called when primitive data model is directly updated
-    // updated(prev, updated) {
-    //     console.log('updated', this._id, prev, updated);
-    //     this._subscribers.forEach(s => s('updated', this));
-    // }
-    // //called when there is a swap of one observable taking another observable's place
-    // replaced(replacedby) {
-    //     console.log('replaced', this._id, this, replacedby);
-    //     this._subscribersChanged.forEach(s => s('replaced', this, replacedby));
-    // }
-    // //called when this observable is disappearing entirely
-    // removed() {
-    //     console.log('remove', this._id, this);
-    //     this._subscribers.forEach(s => s('removed', this));
-    // }
     updated() {
         if (!this._muted)
             this._subscribers.forEach(s => s(this));
@@ -407,7 +385,6 @@ export class ObservableProxy {
     }
     set value(newValue) {
         if (this._proxy) {
-            //todo reimplement value set on proxy type, this basic proxy over may recurse infinitely, also may strip subscriptions of with like-like replacements
             this.rebuildDataAndProxy(newValue);
             this.updated();
         } else if (this._data !== newValue) {
@@ -417,6 +394,14 @@ export class ObservableProxy {
     }
 }
 
+/**
+ * creates and binds the viewmodel to a given element without the main MOUNT functionality of downloading components and executing mounting functions
+ * @param {Object} model user defined or generated model to be turned into a Viewmodel
+ * @param {HTMLElement} element target binding element
+ * @param {Viewmodel} parent if this is an inline template, this is the parent element used for parent scope binding
+ * @param {String} scope if this is an inline template, this is the scope used to access local data
+ * @returns {Viewmodel}
+ */
 function mountInternal(model, element, parent, scope) {
     let viewmodel = new Viewmodel(model, element, parent, scope);
 
@@ -436,6 +421,9 @@ function mountInternal(model, element, parent, scope) {
     return viewmodel;
 }
 
+/**
+ * Runs all pending mount actions, continues to run if more mount actions get queued
+ */
 function runPendingMounts() {
     let pendingMounts = globalMountsToRun.filter(vm => !vm._hasMounted);
     do {
@@ -445,6 +433,11 @@ function runPendingMounts() {
     } while ((pendingMounts = globalMountsToRun.filter(vm => !vm._hasMounted)).length > 1);
 }
 
+/**
+ * takes any value and turns it into an observable proxy, unboxes proxies back to their observable if detected
+ * @param {*} item the value to wrap or unwrap
+ * @returns {ObservableProxy}
+ */
 function ensureObservable(item) {
     // return item instanceof ObservableProxy ? item : new ObservableProxy(item);
     if (item instanceof ObservableProxy) {
@@ -453,18 +446,23 @@ function ensureObservable(item) {
         //prevents proxies from being repackaged in new observables... UGH
         return item.__data;
     } else {
-        console.debug('surrounding in proxy', item);
+        // console.debug('surrounding in proxy', item);
         return new ObservableProxy(item);
     }
 }
 
+/**
+ * searches the viewmodel for the target bound object, prioritizes data over inputs
+ * @param {Viewmodel} viewmodel 
+ * @param {String} target 
+ * @returns {Observable|null} found object or null if not found
+ */
 function getCorrectlyScopedObservable(viewmodel, target) {
     let observable = null;
     if (viewmodel._scope) {
         //check locally cause we found scope prefix
         if (target == viewmodel._scope) {
             //if scope matches exactly, use whole data value
-            // console.error('TODO - finish primitive full scope lookup thingy or whatever')
             //we only check for inputs on subitems, they're injected as inputs from the list system
             observable = viewmodel._inputs;
         } else if (target.startsWith(viewmodel._scope + '.')) {
@@ -481,11 +479,17 @@ function getCorrectlyScopedObservable(viewmodel, target) {
     return observable;
 }
 
+/**
+ * searches the viewmodel for the target method
+ * @param {Viewmodel} viewmodel 
+ * @param {String} target 
+ * @returns 
+ */
 function getCorrectlyScopedMethod(viewmodel, target) {
-    if (viewmodel.scope) {
-        if (target.startsWith(viewmodel.scope + '.')) {
+    if (viewmodel._scope) {
+        if (target.startsWith(viewmodel._scope + '.')) {
             //check locally cause we found scope prefix
-            let realVariableName = target.substring(viewmodel.scope.length + 1);
+            let realVariableName = target.substring(viewmodel._scope.length + 1);
             return viewmodel._methods[realVariableName];
         } else {
             //check parent scope cause no scoping prefix was found
@@ -497,6 +501,11 @@ function getCorrectlyScopedMethod(viewmodel, target) {
     }
 }
 
+/**
+ * :text="" binds an observable's string value to an element's .textContent value
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindText(viewmodel, element) {
     element.querySelectorAll('[\\:text]').forEach(el => {
         let attribute = el.attributes.getNamedItem(':text');
@@ -515,6 +524,11 @@ function bindText(viewmodel, element) {
     });
 }
 
+/**
+ * :show="" binds an observable's boolean evaluation to the display:none style (TODO there's probably a better way)
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindShow(viewmodel, element) {
     element.querySelectorAll('[\\:show]').forEach(el => {
         let attribute = el.attributes.getNamedItem(':show');
@@ -545,6 +559,11 @@ function bindShow(viewmodel, element) {
     });
 }
 
+/**
+ * :ref="" binds an HTMLElement to a model's execution context, allows for this.refs.REFNAME access from user defined method space
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindRefs(viewmodel, element) {
     element.querySelectorAll('[\\:ref]').forEach(el => {
         let attribute = el.attributes.getNamedItem(':ref');
@@ -553,6 +572,12 @@ function bindRefs(viewmodel, element) {
     });
 }
 
+/**
+ * binds an observable's boolean evaluation to whether or not an attribute is present on a tag
+ * supported attributes: contenteditable, controls, disabled, draggable, hidden, loop, multiple, muted, name, novalidate, open, playsinline, preload, readonly, required, reversed, selected, spellcheck
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindBooleanAttributes(viewmodel, element) {
     supportedBooleanBindings.forEach(attributeName => {
         element.querySelectorAll(`[\\:${attributeName}]`).forEach(el => {
@@ -584,6 +609,12 @@ function bindBooleanAttributes(viewmodel, element) {
     });
 }
 
+/**
+ * binds an observable's string evaluation to the value of a given attribute
+ * supported attributes: alt, href, id, method, muted, pattern, placeholder, poster, referrerpolicy, rel, role, scope, shape, sizes, src, srclang, style, summary, target, title, translate, type, usemap, value, wrap
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindStringAttributes(viewmodel, element) {
     supportedStringBindings.forEach(attributeName => {
         element.querySelectorAll(`[\\:${attributeName}]`).forEach(el => {
@@ -605,6 +636,12 @@ function bindStringAttributes(viewmodel, element) {
     });
 }
 
+/**
+ * binds an observable's numerical evaluation to a given attribute
+ * supported attributes: cols, height, high, low, max, maxlength, minlength, min, optimum, rows, rowspan, size, span, start, step, tabindex, width
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindNumberAttributes(viewmodel, element) {
     supportedNumberBindings.forEach(attributeName => {
         element.querySelectorAll(`[\\:${attributeName}]`).forEach(el => {
@@ -626,6 +663,12 @@ function bindNumberAttributes(viewmodel, element) {
     });
 }
 
+/**
+ * binds user defined methods to a given js event
+ * supported events: change, click, dblclick, mousedown, mouseup, mouseover, mousemove, mouseout, dragstart, drag, dragenter, dragleave, dragover, drop, dragend, input, keydown, keypress, keyup, load, unload, abort, error, resize, scroll, select, submit, reset, focus, blur, focusin, focusout, DOMActivate, DOMSubtreeModified, DOMNodeInserted, DOMNodeRemoved, DOMNodeRemovedFromDocument, DOMNodeInsertedIntoDocument, DOMAttrModified, DOMCharacterDataModified, loadstart, progress, loadend
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindActions(viewmodel, element) {
     supportedEvents.forEach(eventName => {
         element.querySelectorAll(`[\\@${eventName}]`).forEach(el => {
@@ -637,7 +680,11 @@ function bindActions(viewmodel, element) {
 
             let action = getCorrectlyScopedMethod(viewmodel, attribute.value);
             if (action) {
-                el.addEventListener(eventName, action);
+                //for inline templates, add second parameter to pass input as second event parameter
+                if (viewmodel._scope)
+                    el.addEventListener(eventName, (ev) => action.apply(this, [ev, viewmodel._inputs._proxy ?? viewmodel._inputs._data]));
+                else
+                    el.addEventListener(eventName, action);
             } else {
                 console.error(`found @${eventName}=${attribute.value} but no matching method name found on given model`);
             }
@@ -645,6 +692,12 @@ function bindActions(viewmodel, element) {
     });
 }
 
+/**
+ * two way binds observable's to user input tags like input, textarea, and select
+ * abstracts nuances of checkboxes, radios, complex options buildings in selects, etc.
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindModelInputs(viewmodel, element) {
     //:model bindings
     element.querySelectorAll('[\\:model]').forEach(el => {
@@ -684,6 +737,11 @@ function bindModelInputs(viewmodel, element) {
     })
 }
 
+/**
+ * standard way of handling most inputs using the 'input' event and setting the element's .value
+ * @param {HTMLElement} element 
+ * @param {ObservableProxy} observable 
+ */
 function bindModelToDefaultValueAndInputEvent(element, observable) {
     element.addEventListener('input', ev => {
         observable.value = element.value;
@@ -694,6 +752,11 @@ function bindModelToDefaultValueAndInputEvent(element, observable) {
     element.value = observable.value; //initial seeding of value
 }
 
+/**
+ * special case for checkboxes
+ * @param {HTMLElement} element 
+ * @param {ObservableProxy} observable 
+ */
 function bindModelToCheckbox(element, observable) {
     element.addEventListener('change', ev => {
         observable.value = !!element.checked;
@@ -704,6 +767,11 @@ function bindModelToCheckbox(element, observable) {
     element.checked = !!observable.value;
 }
 
+/**
+ * special case for radio buttons
+ * @param {HTMLElement} element 
+ * @param {ObservableProxy} observable 
+ */
 function bindModelToRadio(element, observable) {
     element.addEventListener('change', ev => {
         if (element.checked)
@@ -715,6 +783,13 @@ function bindModelToRadio(element, observable) {
     element.checked = (element.value == observable.value);
 }
 
+/**
+ * special case for selects, builds options from a complicated options tree if provided
+ * TODO: has deficiencies if a complex options object tree changes at any location other than the root level.
+ * @param {HTMLElement} element 
+ * @param {Viewmodel} viewmodel 
+ * @param {ObservableProxy} observable 
+ */
 function bindModelToSelect(element, viewmodel, observable) {
     //check for options binding
     //  options can be simple ['a', 'b', 'c']
@@ -768,6 +843,12 @@ function bindModelToSelect(element, viewmodel, observable) {
     changed(observable);
 }
 
+/**
+ * builds up the options tree from a given observable's structure
+ * @param {HTMLElement} element 
+ * @param {ObservableProxy} option 
+ * @param {String} currentValue 
+ */
 function buildOptionElementTreeItem(element, option, currentValue) {
     //todo, with more context this COULD refresh structure and whatnot but I'm tired so it's just gonna be a simple thing
     if (!option._proxy) {
@@ -799,6 +880,11 @@ function buildOptionElementTreeItem(element, option, currentValue) {
     }
 }
 
+/**
+ * :class="" or :class :class.classname="" binds either a list of classes in a variable to the classlist on a tag OR binds specific classes to the boolean evaluation of a variable
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindClass(viewmodel, element) {
     //two ways
     // :class :class.classname="booleanevaluatedvariable" ...
@@ -855,12 +941,18 @@ function bindClass(viewmodel, element) {
     });
 }
 
+/** THIS IS BEING RE-EVALUATED, not super interested in this after classes were finished */
 function bindStyle(viewmodel, element) {
     //just text?
     //I'm just gonna throw this into the string category and call it a day
     //element.querySelectorAll('[\\:style]').forEach(el => { });
 }
 
+/**
+ * :component="templatename" allows for either :input="" or :inputvaluename="" allowing for either an entire object being passed to bind got inputs or specific fields to bind to inputs
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindComponents(viewmodel, element) {
     [...element.querySelectorAll('[\\:component]')].filter(el => !el.hasAttribute(':for')).forEach(el => {
         let template = allComponents[el.getAttribute(':component')];
@@ -894,6 +986,11 @@ function bindComponents(viewmodel, element) {
     });
 }
 
+/**
+ * :for="item in array" for inline templates or :for="array" :component="" for a defined component list
+ * @param {Viewmodel} viewmodel 
+ * @param {HTMLElement} element 
+ */
 function bindLists(viewmodel, element) {
     //:for='array' :component='componentname' -- external component
     //  if array is a list of primitives, they will be bound to the 'item' field on input
@@ -933,6 +1030,16 @@ function bindLists(viewmodel, element) {
     });
 }
 
+/**
+ * rebuilds the content of a list, reusing previously rendered items and generating new viewmodels for new items
+ * @param {Viewmodel} parent 
+ * @param {HTMLElement} containerElement 
+ * @param {ObservableProxy} observableArray 
+ * @param {Node|DocumentFragment} templateContent 
+ * @param {Object} module 
+ * @param {String} scope 
+ * @param {Number} listInstanceId 
+ */
 function rebuildListBody(parent, containerElement, observableArray, templateContent, module, scope, listInstanceId) {
     containerElement.innerHTML = '';
     for (const key in observableArray._data) {
@@ -975,6 +1082,13 @@ function rebuildListBody(parent, containerElement, observableArray, templateCont
 }
 
 const ignoredBindingsForInputAttributeBindings = [':component', ':for'];
+/**
+ * builds up an input object for a viewmodel based on defined attributes
+ * @param {Viewmodel} parentViewmodel 
+ * @param {HTMLElement} containerElement 
+ * @param {Object} module 
+ * @returns {Object}
+ */
 function buildInputsFromAttributes(parentViewmodel, containerElement, module) {
     let inputs = {};
     let attributeDefinedInputs = [...containerElement.attributes].filter(att => att.name.startsWith(':') && !ignoredBindingsForInputAttributeBindings.includes(att.name.toLowerCase()));
@@ -994,6 +1108,12 @@ function buildInputsFromAttributes(parentViewmodel, containerElement, module) {
     return inputs;
 }
 
+/**
+ * builds up an input object from a component's defined inputs and a given observable
+ * @param {ObservableProxy} boundObject 
+ * @param {Object} module 
+ * @returns {Object}
+ */
 function buildInputsFromObject(boundObject, module) {
     let inputs = {};
     for (const i in module.default.inputs) {
@@ -1002,6 +1122,13 @@ function buildInputsFromObject(boundObject, module) {
     return inputs;
 }
 
+/**
+ * binds parent methods to an event object to be placed in user execution space, allowing access to parent methods from components over defined interfaces
+ * @param {Viewmodel} parentViewmodel 
+ * @param {Object} module 
+ * @param {HTMLElement} containerElement 
+ * @returns {Object}
+ */
 function buildInputEvents(parentViewmodel, module, containerElement) {
     let events = {};
     Object.entries(module.default.events ?? {}).forEach(([name, func]) => {
