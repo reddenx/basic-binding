@@ -59,7 +59,7 @@ Available Tag Bindings:
 - two way data bound `:model`
   + input, textarea, select
 - `:text="variableName"` replaces the innerText value of an html node with a variable's String value
-- `:show="variableName"` shows or hides a given element based on the boolean evaluation of a given variable
+- `:show="[!]variableName"` shows or hides a given element based on the boolean evaluation of a given variable
 - boolean `:attributename="[!]variableName"` binding, the attribute is placed on the element without a value
   + contenteditable, controls, disabled, draggable, hidden, loop, multiple, muted, name, novalidate, open, playsinline, preload, readonly, required, reversed, selected, spellcheck
 - string `:attributename="variableName"` binding, the attribute is placd on the element with the variable's string value, updates to the variable update the attribute value
@@ -70,7 +70,7 @@ Available Tag Bindings:
 - `:refs="refname"` adds a `HTMLElement` field to the method execution context in a component, accessible with `this.refs.refname` from within any execution context in a model
 - `:class` has two options
   + `:class="arrayName"` binds an array of strings to the class attribute
-  + `:class :class.classname="variableName1" class.anotherclass="variableName2"` binds boolean evaluation of individual values to specific classes on a tag
+  + `:class :class.classname="[!]variableName1" class.anotherclass="[!]variableName2"` binds boolean evaluation of individual values to specific classes on a tag
   + these are mix and matchable, inclusion is additive
 - `:component` has two options
   + `:component="componentName" :inputs="variableName"` binds fields from variableName to the component's defined input fields
